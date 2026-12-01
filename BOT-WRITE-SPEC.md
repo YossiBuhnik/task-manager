@@ -48,7 +48,7 @@ Every op that names a task accepts `payload.taskId` or `payload.id` (`updateTask
 
 ### Payload by `op`
 
-- `addTask`: `{ title, due?, durationMin?, durationMax?, durationUnit?, priority?, projectId?, cityId?, areaId?, notes?, assignee?, time?, …contract fields }`. `title` is required. Missing duration defaults to `60`/`60`. Optional `durationUnit` is `min`, `hour`, or `day` (display only). `status` defaults to `todo`. `awaitingReview` is forced to `true`. A new `t_…` id is minted unless a contract-valid id is supplied and free.
+- `addTask`: `{ title, due?, durationMin?, durationMax?, durationUnit?, priority?, projectId?, cityId?, areaId?, notes?, assignee?, time?, emails?, waitingOn?, waitingFollowUp?, focusDate?, firstStep?, money?, moneyKind?, amount?, kind?, recommendation? }`. `emails` is `[{ title, url }]` (up to 10; the URL must be `https:`; an empty title becomes «שרשור מייל»). The optional fields are the contract §1 fields and are stored as sent; `updateTask` accepts the same fields with the same validation. `title` is required. Missing duration defaults to `60`/`60`. Optional `durationUnit` is `min`, `hour`, or `day` (display only). `status` defaults to `todo`. `awaitingReview` is forced to `true`. A new `t_…` id is minted unless a contract-valid id is supplied and free.
 - `updateTask`: `{ id, …partial fields }`. `id` is required. Cannot change `id`, `source`, `createdBy`, `owner`, or `visibility`. Cannot set `status` to `done` (use `markDone`).
 - `markDone`: `{ id }` plus the request `idempotencyKey`. Sets `status` to `done`. Only the `joe` token or a `yossi` token. Joe may mark done another bot's task.
 - `setDue`: `{ id, due }` plus the request `idempotencyKey`. Sets `due` to `YYYY-MM-DD` or `""`.
@@ -132,6 +132,7 @@ Reject with `400` before any write if:
 - `status` / `priority` / `source` are not in the contract enums.
 - `due` is not `""` or `YYYY-MM-DD`.
 - `durationMin` / `durationMax` fail `1 ≤ min ≤ max ≤ 14400` (integers). `durationUnit`, when present, is not `min`, `hour`, or `day`.
+- An optional field is malformed (error names the field): `emails` (not an array, more than 10, or a URL that is not `https:`), `waitingOn` / `firstStep` (not a string, or too long), `waitingFollowUp` / `focusDate` (not `""` or `YYYY-MM-DD`), `money` (not a boolean), `moneyKind` (not `sign` / `collect` / `credit` / `other`), `amount` (not a number), `kind` (not `task` / `question`), `recommendation` / `answer` (not a string, or over 2000 characters).
 - `id` is missing on `updateTask` / `markDone` / `setDue` / `approveTask`, or does not exist (`404`).
 - Payload contains unexpected top-level keys that would overwrite `visibility`, `owner`, `createdBy`, or `source`.
 
