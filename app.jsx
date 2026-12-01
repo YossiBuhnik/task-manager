@@ -126,7 +126,8 @@ function Workspace({ cloud, installPrompt, onInstall }) {
   const [search, setSearch] = React.useState("");
   const [t, setTweak] = window.useTweaks(TWEAK_DEFAULTS);
   const [theme, toggleTheme] = useTheme();
-  const [quickAdd, setQuickAdd] = React.useState(false);
+  const [quickAdd, setQuickAdd] = React.useState(false);   // false | true | { title, emails, onSaved }
+  const feeds = window.useFeeds();
   const fileInputRef = React.useRef(null);
 
   React.useEffect(() => {
@@ -173,7 +174,12 @@ function Workspace({ cloud, installPrompt, onInstall }) {
 
   // ── route dispatch ──
   let body;
-  if (route.view === "area")
+  const isAdmin = (window.location.hash || "").startsWith("#/admin");
+  // Search on a home page shows results on the full board, as before.
+  if (route.view === "home" && !search)
+    body = <window.HomeView page={route.page} data={data} actions={actions} userEmail={cloud.user?.email}
+            feeds={feeds} onQuickAdd={(init) => setQuickAdd(init)} />;
+  else if (route.view === "area")
     body = <window.AreaView data={data} actions={actions} search={search}
             areaId={route.areaId} userEmail={cloud.user?.email} />;
   else if (route.view === "city")
@@ -182,7 +188,7 @@ function Workspace({ cloud, installPrompt, onInstall }) {
   else if (route.view === "project")
     body = <window.ProjectView data={data} actions={actions} search={search}
             cityId={route.cityId} projectId={route.projectId} userEmail={cloud.user?.email} />;
-  else if ((window.location.hash || "").startsWith("#/admin"))
+  else if (isAdmin)
     // «ניהול»: structure, work hours, bots, appearance and backup — off the board.
     body = (
       <window.AdminView data={data} actions={actions} userEmail={cloud.user?.email}
@@ -198,7 +204,7 @@ function Workspace({ cloud, installPrompt, onInstall }) {
             userEmail={cloud.user?.email} userName={cloud.user?.name} />;
 
   return (
-    <div className="app">
+    <div className={"app" + (isAdmin ? "" : " has-nav")}>
       <CloudBadge cloud={cloud} installPrompt={installPrompt} onInstall={onInstall} />
       <window.TopBar search={search} onSearchChange={setSearch} theme={theme} onToggleTheme={toggleTheme}
         onSettings={() => window.go("/admin")} onAdd={() => setQuickAdd(true)} />
@@ -212,7 +218,13 @@ function Workspace({ cloud, installPrompt, onInstall }) {
       </button>
       {quickAdd && (
         <window.QuickAddModal data={data} actions={actions} userEmail={cloud.user?.email}
+          initial={typeof quickAdd === "object" ? quickAdd : null}
+          onSaved={typeof quickAdd === "object" ? quickAdd.onSaved : null}
           onClose={() => setQuickAdd(false)} />
+      )}
+      {!isAdmin && (
+        <window.BottomNav feeds={feeds} counts={window.homeCounts(data, cloud.user?.email, feeds)}
+          active={route.view === "home" && !search ? route.page : (route.view === "dashboard" || search) ? "board" : ""} />
       )}
 
       <window.TweaksPanel>

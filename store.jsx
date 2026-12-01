@@ -76,9 +76,25 @@ function useStore(cloud) {
     if (c && c.writesEnabled) c.createTask(task);
   };
 
+  // A failed write (rules, conflict, offline transaction) puts the task back
+  // as it was before the optimistic change, and says so.
+  const restoreTask = (prev) => update(d => ({
+    ...d,
+    cities: d.cities.map(c => ({
+      ...c,
+      projects: c.projects.map(p => (p.tasks || []).some(t => t.id === prev.id)
+        ? { ...p, tasks: p.tasks.map(t => t.id === prev.id ? prev : t) } : p),
+    })),
+  }));
   const persistTaskUpdate = (task, fields) => {
     const c = cloudRef.current;
-    if (c && c.writesEnabled) c.updateTaskDoc(task.id, fields, task.version);
+    if (!(c && c.writesEnabled)) return;
+    Promise.resolve(c.updateTaskDoc(task.id, fields, task.version)).then((res) => {
+      if (res && res.ok === false) {
+        restoreTask(task);
+        if (window.toastInfo) window.toastInfo("לא נשמר. נסה שוב.", task.title);
+      }
+    });
   };
 
   const persistTaskDelete = (task) => {
@@ -498,10 +514,15 @@ function findProject(data, cityId, projectId) {
   return [city, project];
 }
 
+// #/ is the home page; each bottom-bar tab is its own page; the full board
+// (the old #/ content, unchanged) lives at #/board.
+const HOME_PAGE_KEYS = ["money", "waiting", "info", "tenders", "questions", "dates", "review"];
 function parseHash() {
   const h = (window.location.hash || "#/").replace(/^#/, "");
-  const parts = h.split("/").filter(Boolean);
-  if (parts.length === 0) return { view: "dashboard" };
+  const parts = h.split("?")[0].split("/").filter(Boolean);
+  if (parts.length === 0) return { view: "home", page: "home" };
+  if (parts[0] === "board") return { view: "dashboard" };
+  if (HOME_PAGE_KEYS.includes(parts[0])) return { view: "home", page: parts[0] };
   if (parts[0] === "area" && parts[1]) return { view: "area", areaId: parts[1] };
   if (parts[0] === "city" && parts[1]) return { view: "city", cityId: parts[1] };
   if (parts[0] === "project" && parts[1] && parts[2])
@@ -522,7 +543,7 @@ function go(path) {
 }
 
 Object.assign(window, {
-  useStore, useRoute, go,
+  useStore, useRoute, go, parseHash, HOME_PAGE_KEYS,
   UNASSIGNED_AREA, visibleTree, summarize, buildTodos,
   listByUrgency, listTopUrgent, listInbox,
   findArea, areaOf, findCity, findProject,
