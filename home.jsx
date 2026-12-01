@@ -129,15 +129,38 @@ function demoFeeds() {
   };
 }
 
-const EMPTY_FEEDS = { digests: [], agenda: null, info: null, dates: null, lastUpdated: null };
+// Live feeds from the cloud snapshots (infoItems, digests). A digest older
+// than 20 hours counts as «אין עדכון חדש».
+function liveFeeds(cloudFeeds) {
+  const info = cloudFeeds && cloudFeeds.info;
+  const raw = (cloudFeeds && cloudFeeds.digests) || [];
+  const fresh = (d) => d.updatedAt && Date.now() - new Date(d.updatedAt).getTime() < 20 * 3600 * 1000;
+  const digests = raw.map(d => ({ bot: d.source || d.bot, updatedAt: fresh(d) ? d.updatedAt : null, summary: d.summary || "", counts: d.counts || {} }));
+  const newest = raw.filter(d => d.updatedAt).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
+  return {
+    digests, info: info || null, agenda: null, dates: null,
+    lastUpdated: newest ? { at: newest.updatedAt, by: sourceShort(newest.source || newest.bot) } : null,
+  };
+}
 
-function useFeeds() {
-  const base = hUseMemo(() => (window.IS_DEV ? demoFeeds() : EMPTY_FEEDS), []);
-  // Seen / decision marks. Phase 3 writes these to infoItems (seenAt, seenBy,
-  // decision); the preview keeps them in memory.
+function useFeeds(cloud) {
+  const demo = hUseMemo(() => (window.IS_DEV ? demoFeeds() : null), []);
+  const base = demo || liveFeeds(cloud && cloud.feeds);
+  // Optimistic seen / decision marks on top of the snapshot. Live writes go
+  // to infoItems (rules allow only seenAt, seenBy, decision); a failed write
+  // drops the mark again and says so. The preview keeps marks in memory.
   const [marks, setMarks] = hUseState({});
-  const mark = (id, decision) => setMarks(m => ({ ...m, [id]: { seenAt: new Date().toISOString(), decision: decision || "" } }));
-  const unmark = (id) => setMarks(m => { const n = { ...m }; delete n[id]; return n; });
+  const write = (id, decision, seen) => {
+    setMarks(m => ({ ...m, [id]: seen ? { seenAt: new Date().toISOString(), decision: decision || "" } : { seenAt: null, decision: "" } }));
+    if (demo || !cloud || !cloud.markInfoItem) return;
+    cloud.markInfoItem(id, decision, seen).then((res) => {
+      if (res && res.ok) return;
+      setMarks(m => { const n = { ...m }; delete n[id]; return n; });
+      window.toastInfo && window.toastInfo("לא נשמר. נסה שוב.", "");
+    });
+  };
+  const mark = (id, decision) => write(id, decision, true);
+  const unmark = (id) => write(id, "", false);
   const info = base.info && base.info.map(it => marks[it.id] ? { ...it, ...marks[it.id] } : it);
   return { ...base, info, mark, unmark };
 }

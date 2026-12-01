@@ -127,7 +127,7 @@ function Workspace({ cloud, installPrompt, onInstall }) {
   const [t, setTweak] = window.useTweaks(TWEAK_DEFAULTS);
   const [theme, toggleTheme] = useTheme();
   const [quickAdd, setQuickAdd] = React.useState(false);   // false | true | { title, emails, onSaved }
-  const feeds = window.useFeeds();
+  const feeds = window.useFeeds(cloud);
   const fileInputRef = React.useRef(null);
 
   React.useEffect(() => {

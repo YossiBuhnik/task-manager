@@ -22,6 +22,9 @@ function useCloud() {
   const [user, setUser]       = cUseState(null);
   const [data, setData]       = cUseState(null);
   const [status, setStatus]   = cUseState("synced");
+  // Home page feeds (contract §4a): null until their first snapshot, so the
+  // pages that need them stay hidden when the collections are not there.
+  const [feeds, setFeeds]     = cUseState({ info: null, digests: null });
   const fbRef = cUseRef(null);          // { app, auth, db, googleProvider, fb }
   const teamStateRef = cUseRef(null);
   const tasksRef = cUseRef([]);
@@ -148,8 +151,48 @@ function useCloud() {
       ));
     }
 
+    // Read-only feeds written by Apps Script. Timestamps become ISO strings.
+    // A permission error (not Yossi) just leaves the feed hidden.
+    const plain = (o) => {
+      const out = {};
+      for (const k in o) {
+        const v = o[k];
+        out[k] = v && typeof v.toDate === "function" ? v.toDate().toISOString() : v;
+      }
+      return out;
+    };
+    if (fb.collection) {
+      const listen = (name, key, empty) => unsubs.push(fb.onSnapshot(
+        fb.collection(db, col, id, name),
+        (snap) => {
+          const list = [];
+          snap.forEach((d) => list.push({ ...plain(d.data() || {}), id: d.id }));
+          setFeeds((f) => ({ ...f, [key]: list.length || f[key] ? list : empty }));
+        },
+        (err) => { console.warn("feed " + name + " unavailable:", err && err.code); }
+      ));
+      listen("infoItems", "info", null);
+      listen("digests", "digests", null);
+    }
+
     return () => unsubs.forEach((u) => u && u());
   }, [mode, publish]);
+
+  // Yossi's marks on an info item: seen (server time), by whom, decision.
+  const markInfoItem = cUseCallback(async (itemId, decision, seen) => {
+    if (mode !== "signedIn" || !fbRef.current) return { ok: false };
+    const { fb, db } = fbRef.current;
+    const { collection: col, id } = window.FIREBASE_TEAM_DOC;
+    try {
+      await fb.updateDoc(fb.doc(db, col, id, "infoItems", itemId), seen
+        ? { seenAt: fb.serverTimestamp(), seenBy: userRef.current?.email || "", decision: decision || "" }
+        : { seenAt: null, seenBy: "", decision: "" });
+      return { ok: true };
+    } catch (err) {
+      console.error("info item write error:", err && err.code);
+      return { ok: false, error: err };
+    }
+  }, [mode]);
 
   const teamDocRef = () => {
     const { fb, db } = fbRef.current;
@@ -319,6 +362,7 @@ function useCloud() {
     readLegacyBlob: readLegacy(),
     writesEnabled,
     createTask, updateTaskDoc, moveTaskDoc, deleteTaskDoc, updateTeamState,
+    feeds, markInfoItem,
   };
 }
 
