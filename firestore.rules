@@ -165,6 +165,24 @@ service cloud.firestore {
 
         allow delete: if isTaskAdmin() && canReadItem(resource.data);
       }
+
+      // Home page feeds. Only Apps Script creates or refreshes these (service
+      // account, which bypasses rules). The app (Yossi) may read them and may
+      // change only his own marks on an info item. Nothing deletes them.
+      match /infoItems/{itemId} {
+        allow get, list: if isTaskAdmin();
+        allow update: if isTaskAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["seenAt", "seenBy", "decision"])
+          && (request.resource.data.get("seenAt", null) == null || request.resource.data.seenAt == request.time)
+          && request.resource.data.get("seenBy", "") in ["", request.auth.token.email]
+          && request.resource.data.get("decision", "") in ["", "relevant", "not_relevant"];
+        allow create, delete: if false;
+      }
+
+      match /digests/{bot} {
+        allow get, list: if isTaskAdmin();
+        allow create, update, delete: if false;
+      }
     }
 
     match /{document=**} {

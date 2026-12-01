@@ -121,7 +121,7 @@ Each lands with its own phase, rules, and rule tests. None stores secrets or tok
 | Path | Fields | Client access |
 |---|---|---|
 | `teams/{teamId}/infoItems/{itemId}` | `id`, `section` (`info` \| `tenders` \| `waiting`), `title`, `project`, `link`, `status`, `note`, `deadline` (ISO, tenders), `source`, `digestAt`, `firstSeenInDigestAt`, `seenAt` (null or timestamp), `seenBy`, `decision` (`""` | `relevant` | `not_relevant`, tenders) | Yossi reads; Yossi may update `seenAt` / `seenBy` / `decision` only. `itemId` is a stable hash of the normalized link (Gmail thread id), else of `section` + `project` + `title`. A new digest never clears `seenAt`. |
-| `teams/{teamId}/digests/{bot}` | `bot`, `updatedAt`, `summary`, `counts` (per section) | Yossi reads only. |
+| `teams/{teamId}/digests/{bot}` | `bot`, `source`, `updatedAt`, `summary`, `counts` (per section), `fileId`, `importedAt` | Yossi reads only. |
 | `teams/{teamId}/agenda/{YYYY-MM-DD}` | `events[]` (`id`, `calendarKey`, `title`, `start`, `end`, `allDay`, `location`, `htmlLink`, `taskId`), `syncedAt` | Yossi reads only. Calendars: TSK and «משימות» (Mifne later). |
 
 ## 5. Branches and merge order

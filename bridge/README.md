@@ -6,6 +6,8 @@ Apps Script Web App that is the **only** write point for bots. Do not deploy unt
 
 - `logic.js` — pure validation, authorization, idempotency, rate limit. Tests load this in Node. In Apps Script, add it as **Logic.gs** so `TMBridge` is a global.
 - `Code.gs` — `doPost`, Firestore REST (per-task docs, idempotency, audit), optional `drainDriveQueue`.
+- `feeds.js` — pure digest-import logic (stable item ids, what to create / refresh). Tests load it in Node. In Apps Script, add it as **FeedsLogic.gs** so `TMFeeds` is a global.
+- `Feeds.gs` — `importDigests` (15-minute trigger): reads the newest `<bot>-YYYY-MM-DD-HHMM.json` per bot in the digest folder and writes `teams/main/digests/{bot}` and `teams/main/infoItems/{id}`. Never writes Yossi's seen marks, never deletes.
 
 ## Script Properties (names only)
 
@@ -17,6 +19,7 @@ Apps Script Web App that is the **only** write point for bots. Do not deploy unt
 | `RATE_LIMIT` | Optional; default 60 requests per token per minute |
 | `MIGRATION_DONE` | `"true"` only after an approved migration and Yossi's approval |
 | `DRIVE_QUEUE_FOLDER_ID` | Optional; folder for `drainDriveQueue` |
+| `DIGEST_FOLDER_ID` | Folder with the bots' digest JSON files (AIOS-bot-reports), for `importDigests` |
 
 Deployment after approval: Execute as me (`yossib@tskeng-il.co.il`); Who has access: Anyone. Protection is the per-bot token plus the rate limit.
 
@@ -116,3 +119,15 @@ Until then there is not a single write path.
 4. בדיקה: נכנסים לאפליקציה ורואים את המשימות. אם מופיע permission denied, עוצרים ולא ממשיכים.
 
 ביטול: באותה לשונית Rules פותחים את ההיסטוריה, בוחרים את הגרסה הקודמת, ולוחצים Publish. אם האפליקציה כבר על הדגל החדש והמסך ריק, מחזירים ב-`firebase-config.js` את `readLegacyBlob` ל-`true` ומעלים שוב. הבלוג נשאר במקום.
+
+## הפעלת «לידיעה» ו«מכרזים» - מדריך ליוסי (פעם אחת, אחרי מיזוג שלב 3)
+
+1. בפרויקט הגשר ב-https://script.google.com מוסיפים שני קבצים (פלוס ליד Files, ואז Script):
+   - `FeedsLogic` — מדביקים את התוכן של https://github.com/YossiBuhnik/task-manager/blob/main/bridge/feeds.js
+   - `Feeds` — מדביקים את התוכן של https://github.com/YossiBuhnik/task-manager/blob/main/bridge/Feeds.gs
+2. Project Settings ← Script Properties ← Add script property: שם `DIGEST_FOLDER_ID`, ערך: המזהה של התיקייה AIOS-bot-reports (החלק שאחרי `folders/` בכתובת התיקייה בדרייב).
+3. בורר הפונקציות למעלה: `importDigests` ← Run. בפעם הראשונה Google מבקש אישור גישה לדרייב: מאשרים עם החשבון של TSK.
+4. ב-Executions צריכה להופיע שורה כמו `digest michal created=… updated=… skipped=…` (מספרים בלבד).
+5. בורר הפונקציות: `installFeedTriggers` ← Run. מעכשיו הייבוא רץ כל 15 דקות.
+6. מפרסמים את חוקי Firestore החדשים לפי «פרסום חוקי Firestore» למעלה.
+7. באפליקציה מופיעים בסרגל התחתון «לידיעה» ו«מכרזים». אם לא: לרענן את הדף.

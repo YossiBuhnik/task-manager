@@ -19,6 +19,7 @@
 // Firestore writes go only to teams/main/tasks/{id}, plus
 // teams/main/idempotency/{id} and teams/main/audit/{id}.
 // The legacy teams/main.state blob is never written by this script.
+// Feeds.gs (same project) also writes teams/main/digests and teams/main/infoItems.
 
 function doPost(e) {
   var raw = (e && e.postData && e.postData.contents) || "{}";
