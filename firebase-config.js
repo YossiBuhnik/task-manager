@@ -41,5 +41,5 @@ window.isFirebaseConfigured = function () {
 
 // Apps Script bridge /exec URL (TSK Tasks Bridge → Deploy → Manage deployments).
 // Used only to send corrections of bot tasks in review with Yossi's ID token.
-// Empty: such edits stay blocked with a message.
-window.BRIDGE_URL = window.BRIDGE_URL || "";
+// Empty: such edits stay blocked with a message. Changes on a new deployment ID only.
+window.BRIDGE_URL = window.BRIDGE_URL || "https://script.google.com/macros/s/AKfycbxFB8VqWFDM0thyOq3VWqNWjE3nwvnJOo0vzezocBXPf_ZWLV_el619J5qY1l5JK7Sh/exec";
