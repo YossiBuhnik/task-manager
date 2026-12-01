@@ -122,7 +122,8 @@ Each lands with its own phase, rules, and rule tests. None stores secrets or tok
 |---|---|---|
 | `teams/{teamId}/infoItems/{itemId}` | `id`, `section` (`info` \| `tenders` \| `waiting`), `title`, `project`, `link`, `status`, `note`, `deadline` (ISO, tenders), `source`, `digestAt`, `firstSeenInDigestAt`, `seenAt` (null or timestamp), `seenBy`, `decision` (`""` | `relevant` | `not_relevant`, tenders) | Yossi reads; Yossi may update `seenAt` / `seenBy` / `decision` only. `itemId` is a stable hash of the normalized link (Gmail thread id), else of `section` + `project` + `title`. A new digest never clears `seenAt`. |
 | `teams/{teamId}/digests/{bot}` | `bot`, `source`, `updatedAt`, `summary`, `counts` (per section), `fileId`, `importedAt` | Yossi reads only. |
-| `teams/{teamId}/agenda/{YYYY-MM-DD}` | `events[]` (`id`, `calendarKey`, `title`, `start`, `end`, `allDay`, `location`, `htmlLink`, `taskId`), `syncedAt` | Yossi reads only. Calendars: TSK and «משימות» (Mifne later). |
+| `teams/{teamId}/agenda/{YYYY-MM-DD}` | `date`, `events[]` (`id`, `calendarKey`, `title`, `start`, `end` as local `HH:MM`, `allDay`, `location`, `htmlLink`, `taskId`), `syncedAt` | Written by Apps Script `Agenda.gs` (today + 7 days, whole doc each run, every 15 min 06:00–22:00). Yossi reads only. Calendars: TSK and «משימות» (Mifne later). Conflicts are computed in the client. |
+| `teams/{teamId}/agenda/_dates` | `items[]` (`id`, `date`, `name`, `note`, `htmlLink`), `syncedAt` | Birthdays in the next 14 days from the same calendars. Yossi reads only. |
 
 ## 5. Branches and merge order
 

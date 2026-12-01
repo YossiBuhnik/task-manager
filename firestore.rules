@@ -183,6 +183,13 @@ service cloud.firestore {
         allow get, list: if isTaskAdmin();
         allow create, update, delete: if false;
       }
+
+      // Calendar snapshot: one doc per day plus _dates (birthdays). Written
+      // only by Apps Script (Agenda.gs); the app reads.
+      match /agenda/{dayId} {
+        allow get, list: if isTaskAdmin();
+        allow create, update, delete: if false;
+      }
     }
 
     match /{document=**} {

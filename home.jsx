@@ -129,16 +129,32 @@ function demoFeeds() {
   };
 }
 
-// Live feeds from the cloud snapshots (infoItems, digests). A digest older
-// than 20 hours counts as «אין עדכון חדש».
+// Calendar snapshot docs (agenda/{YYYY-MM-DD} and agenda/_dates) → the
+// shape the agenda, week and dates views use. No docs → null (hidden).
+function agendaFromDocs(docs) {
+  if (!docs || !docs.length) return { agenda: null, dates: null };
+  const days = {};
+  let syncedAt = null, dates = null;
+  for (const d of docs) {
+    if (d.id === "_dates") { dates = Array.isArray(d.items) ? d.items : []; continue; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d.id)) continue;
+    days[d.id] = Array.isArray(d.events) ? d.events : [];
+    if (d.syncedAt && (!syncedAt || d.syncedAt > syncedAt)) syncedAt = d.syncedAt;
+  }
+  return { agenda: Object.keys(days).length ? { syncedAt, days } : null, dates };
+}
+
+// Live feeds from the cloud snapshots (infoItems, digests, agenda). A digest
+// older than 20 hours counts as «אין עדכון חדש».
 function liveFeeds(cloudFeeds) {
   const info = cloudFeeds && cloudFeeds.info;
   const raw = (cloudFeeds && cloudFeeds.digests) || [];
   const fresh = (d) => d.updatedAt && Date.now() - new Date(d.updatedAt).getTime() < 20 * 3600 * 1000;
   const digests = raw.map(d => ({ bot: d.source || d.bot, updatedAt: fresh(d) ? d.updatedAt : null, summary: d.summary || "", counts: d.counts || {} }));
+  const { agenda, dates } = agendaFromDocs(cloudFeeds && cloudFeeds.agenda);
   const newest = raw.filter(d => d.updatedAt).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
   return {
-    digests, info: info || null, agenda: null, dates: null,
+    digests, info: info || null, agenda, dates,
     lastUpdated: newest ? { at: newest.updatedAt, by: sourceShort(newest.source || newest.bot) } : null,
   };
 }
@@ -970,4 +986,4 @@ function homeCounts(data, userEmail, feeds) {
   };
 }
 
-Object.assign(window, { HomeView, BottomNav, useFeeds, homeCounts, HOME_NAV, PAGE_META });
+Object.assign(window, { HomeView, BottomNav, useFeeds, homeCounts, HOME_NAV, PAGE_META, agendaFromDocs });
