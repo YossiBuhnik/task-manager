@@ -53,6 +53,7 @@ async function patch(who, rel, data, serverTime = []) {
   const item = { id: "i_1", section: "info", title: "Invented item", project: "P", link: "", status: "", seenAt: null, seenBy: "", decision: "" };
   await call("admin", "PATCH", "/teams/main/infoItems/i_1", { fields: fields(item) });
   await call("admin", "PATCH", "/teams/main/digests/michal", { fields: fields({ bot: "michal", summary: "invented" }) });
+  await call("admin", "PATCH", "/teams/main/agenda/2026-12-01", { fields: fields({ date: "2026-12-01", syncedAt: "x" }) });
 
   console.log("infoItems read");
   is("Yossi gets an item", await call("yossi", "GET", "/teams/main/infoItems/i_1") === 200);
@@ -80,6 +81,15 @@ async function patch(who, rel, data, serverTime = []) {
   is("someone else cannot read a digest", await call("other", "GET", "/teams/main/digests/michal") === 403);
   is("Yossi cannot write a digest", await patch("yossi", "teams/main/digests/michal", { summary: "x" }) === 403);
   is("Yossi cannot delete a digest", await call("yossi", "DELETE", "/teams/main/digests/michal") === 403);
+
+  console.log("agenda");
+  is("Yossi reads a day", await call("yossi", "GET", "/teams/main/agenda/2026-12-01") === 200);
+  is("Yossi lists the agenda", await call("yossi", "GET", "/teams/main/agenda") === 200);
+  is("someone else cannot read the agenda", await call("other", "GET", "/teams/main/agenda/2026-12-01") === 403);
+  is("signed out cannot list the agenda", await call("anon", "GET", "/teams/main/agenda") === 403);
+  is("Yossi cannot write a day", await patch("yossi", "teams/main/agenda/2026-12-01", { date: "x" }) === 403);
+  is("Yossi cannot create _dates", await call("yossi", "PATCH", "/teams/main/agenda/_dates", { fields: fields({ syncedAt: "x" }) }) === 403);
+  is("Yossi cannot delete a day", await call("yossi", "DELETE", "/teams/main/agenda/2026-12-01") === 403);
 
   console.log("unrelated paths stay closed");
   is("other collections denied", await call("yossi", "GET", "/teams/main/other/x") === 403);

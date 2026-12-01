@@ -24,7 +24,7 @@ function useCloud() {
   const [status, setStatus]   = cUseState("synced");
   // Home page feeds (contract §4a): null until their first snapshot, so the
   // pages that need them stay hidden when the collections are not there.
-  const [feeds, setFeeds]     = cUseState({ info: null, digests: null });
+  const [feeds, setFeeds]     = cUseState({ info: null, digests: null, agenda: null });
   const fbRef = cUseRef(null);          // { app, auth, db, googleProvider, fb }
   const teamStateRef = cUseRef(null);
   const tasksRef = cUseRef([]);
@@ -173,6 +173,7 @@ function useCloud() {
       ));
       listen("infoItems", "info", null);
       listen("digests", "digests", null);
+      listen("agenda", "agenda", null);
     }
 
     return () => unsubs.forEach((u) => u && u());

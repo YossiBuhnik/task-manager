@@ -11,6 +11,9 @@ Apps Script Web App that is the **only** write point for bots. Do not deploy unt
 
 ## Script Properties (names only)
 
+- `AGENDA_CALENDARS` (optional) — calendars for the agenda snapshot, default `tsk=primary,tasks=משימות`.
+
+
 | Property | Purpose |
 |---|---|
 | `BOT_TOKENS` | JSON map `{ "<token>": { "source": "<source>", "name": "<bot>" } }` |
@@ -131,3 +134,15 @@ Until then there is not a single write path.
 5. בורר הפונקציות: `installFeedTriggers` ← Run. מעכשיו הייבוא רץ כל 15 דקות.
 6. מפרסמים את חוקי Firestore החדשים לפי «פרסום חוקי Firestore» למעלה.
 7. באפליקציה מופיעים בסרגל התחתון «לידיעה» ו«מכרזים». אם לא: לרענן את הדף.
+
+## הפעלת סדר היום והתאריכים מהיומן - מדריך ליוסי (פעם אחת, אחרי מיזוג שלב 4)
+
+1. בפרויקט TSK Tasks Bridge מוסיפים שני קבצים (פלוס ליד Files, ואז Script):
+   - `AgendaLogic` — מדביקים את https://github.com/YossiBuhnik/task-manager/blob/main/bridge/agenda.js
+   - `Agenda` — מדביקים את https://github.com/YossiBuhnik/task-manager/blob/main/bridge/Agenda.gs
+2. משמאל, ליד Services לוחצים פלוס, בוחרים Google Calendar API, ולוחצים Add. המזהה נשאר `Calendar`.
+3. Save. לוחצים משמאל על Agenda.gs, בוחרים `syncAgendaNow` ולוחצים Run. Google יבקש אישור גישה ליומן: מאשרים עם חשבון TSK.
+4. ב-Execution log צריכה להופיע שורה כמו `agenda days=8 events=… dates=… calendars=2` (מספרים בלבד). אם כתוב `failed=1`, אחד היומנים לא נמצא לפי השם.
+5. בוחרים `installAgendaTrigger` ולוחצים Run. מעכשיו הסנכרון רץ כל 15 דקות בין 06:00 ל-22:00.
+6. מפרסמים את חוקי Firestore החדשים לפי «פרסום חוקי Firestore» למעלה.
+7. באפליקציה (אחרי רענון) מופיעים «היום וקדימה» בדף הבית, אירועים ב«מחר והשבוע», ו«תאריכים» בסרגל התחתון אם יש ימי הולדת ב-14 הימים הקרובים.
