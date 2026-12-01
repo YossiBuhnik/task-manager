@@ -587,9 +587,9 @@ function DurationField({ min, max, onChange }) {
 }
 
 // ─── Task modal ─────────────────────────────────────────────
-function TaskModal({ task, projectTasks = [], onSave, onClose, onDelete, onApprove, context, topSlot }) {
+function TaskModal({ task, initial, projectTasks = [], onSave, onClose, onDelete, onApprove, context, topSlot }) {
   const [t, setT] = useState({
-    title: task?.title || "",
+    title: task?.title || initial?.title || "",
     status: task?.status || "todo",
     due: task?.due || "",
     time: task?.time || "",
@@ -603,8 +603,14 @@ function TaskModal({ task, projectTasks = [], onSave, onClose, onDelete, onAppro
     priority: task?.priority || "mid",
     notes: task?.notes || "",
     recur: task?.recur || null,
-    emails: task?.emails || [],
+    emails: task?.emails || initial?.emails || [],
     dependsOn: task?.dependsOn || [],
+    // Home page fields (contract §1, optional).
+    focusToday: !!(task && task.focusDate && task.focusDate === window.TM.localISO(new Date())),
+    firstStep: task?.firstStep || "",
+    money: task?.money === true,
+    moneyKind: task?.moneyKind || "",
+    amount: task?.amount != null && task.amount !== "" ? String(task.amount) : "",
   });
   const [emailDraft, setEmailDraft] = useState({ url: "", title: "" });
   const [emailError, setEmailError] = useState("");
@@ -629,8 +635,20 @@ function TaskModal({ task, projectTasks = [], onSave, onClose, onDelete, onAppro
     if (!t.title.trim()) return;
     const e = pendingEmail();
     if (e === false) return;
+    const { focusToday, ...rest } = t;
+    const todayIso = window.TM.localISO(new Date());
+    const amt = Number(String(t.amount).replace(/[,₪\s]/g, ""));
+    const home = {
+      // Unticking clears only today's mark; another day's mark is left alone.
+      focusDate: focusToday ? todayIso : (task && task.focusDate && task.focusDate !== todayIso ? task.focusDate : ""),
+      firstStep: t.firstStep.trim().slice(0, 300),
+      money: t.money,
+      moneyKind: t.money ? t.moneyKind : "",
+      amount: t.money && String(t.amount).trim() && Number.isFinite(amt) ? amt : null,
+    };
     onSave({
-      ...t,
+      ...rest,
+      ...home,
       title: t.title.trim(),
       participants: t.participants.trim(),
       waitingOn: t.waitingOn.trim(),
@@ -740,6 +758,37 @@ function TaskModal({ task, projectTasks = [], onSave, onClose, onDelete, onAppro
         <label>הערות</label>
         <textarea value={t.notes} onChange={(e) => set("notes", e.target.value)} />
       </div>
+      <fieldset className="home-fields">
+        <legend>דף הבית</legend>
+        <label className="check-row">
+          <input type="checkbox" checked={t.focusToday} onChange={(e) => set("focusToday", e.target.checked)} />
+          <span>המשימה הגדולה של היום</span>
+        </label>
+        <div className="field">
+          <label>צעד ראשון <span style={{ color: "var(--ink-3)", fontWeight: 400 }}>(אופציונלי)</span></label>
+          <input value={t.firstStep} maxLength={300} onChange={(e) => set("firstStep", e.target.value)}
+            placeholder="הפעולה הקטנה הראשונה" />
+        </div>
+        <label className="check-row">
+          <input type="checkbox" checked={t.money} onChange={(e) => set("money", e.target.checked)} />
+          <span>כסף</span>
+        </label>
+        {t.money && (
+          <div className="field-row">
+            <div className="field">
+              <label>סוג</label>
+              <select value={t.moneyKind} onChange={(e) => set("moneyKind", e.target.value)}>
+                <option value="">—</option>
+                {window.TM.MONEY_KINDS.map(k => <option key={k.key} value={k.key}>{k.label}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label>סכום ₪ <span style={{ color: "var(--ink-3)", fontWeight: 400 }}>(אופציונלי)</span></label>
+              <input inputMode="decimal" dir="ltr" value={t.amount} onChange={(e) => set("amount", e.target.value)} />
+            </div>
+          </div>
+        )}
+      </fieldset>
       <EmailLinksField emails={t.emails} onChange={(v) => set("emails", v)}
         draft={emailDraft} error={emailError}
         onDraftChange={(d) => { setEmailDraft(d); setEmailError(""); }} />

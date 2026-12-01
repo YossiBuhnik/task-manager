@@ -149,8 +149,60 @@ function boardRows(data, userEmail) {
     for (const { city, projects } of clients)
       for (const project of projects)
         for (const task of project.tasks)
-          rows.push({ task, area, city, project, urg: window.TM.urgencyOf(task) });
+          if (!window.TM.isQuestion(task))
+            rows.push({ task, area, city, project, urg: window.TM.urgencyOf(task) });
   return rows;
+}
+
+// Questions (kind "question") are not tasks on the board; their own page.
+function questionRows(data, userEmail) {
+  const rows = [];
+  for (const { area, clients } of window.visibleTree(data, userEmail))
+    for (const { city, projects } of clients)
+      for (const project of projects)
+        for (const task of project.tasks)
+          if (window.TM.isQuestion(task))
+            rows.push({ task, area, city, project, urg: window.TM.urgencyOf(task) });
+  return rows;
+}
+
+// «מייל» chip: one thread links straight to it (new tab, right Gmail
+// account); several open a small list. Non-https links are never links.
+function MailChip({ emails, compact }) {
+  const [open, setOpen] = vUseState(false);
+  const ref = React.useRef(null);
+  const list = (emails || []).map(e => ({ title: (e && e.title) || "שרשור מייל", href: window.TM.mailHref(e && e.url) }))
+    .filter(e => e.href);
+  vUseEffect(() => {
+    if (!open) return;
+    const onDoc = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    const onKey = (e) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onDoc); document.removeEventListener("keydown", onKey); };
+  }, [open]);
+  if (!list.length) return null;
+  const label = <>{window.Icon.mail}{!compact && <span>{list.length > 1 ? "מייל " + list.length : "מייל"}</span>}</>;
+  if (list.length === 1) {
+    return (
+      <a className="chip chip-mail" href={list[0].href} target="_blank" rel="noopener noreferrer"
+        title={"פתח מייל: " + list[0].title} aria-label={"פתח מייל: " + list[0].title}
+        onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>{label}</a>
+    );
+  }
+  return (
+    <span className="mail-pop-wrap" ref={ref}>
+      <button type="button" className="chip chip-mail" aria-expanded={open} aria-label={list.length + " שרשורי מייל"}
+        onClick={(e) => { e.stopPropagation(); setOpen(o => !o); }} onKeyDown={(e) => e.stopPropagation()}>{label}</button>
+      {open && (
+        <ul className="mail-pop" onClick={(e) => e.stopPropagation()}>
+          {list.map((m, i) => (
+            <li key={i}><a href={m.href} target="_blank" rel="noopener noreferrer">{m.title}</a></li>
+          ))}
+        </ul>
+      )}
+    </span>
+  );
 }
 
 function rowMatches(q, r) {
@@ -248,11 +300,12 @@ function TaskCard({ row, onOpen, compact, showDuration, onToggleDone, userEmail 
   return (
     <div className={cls} role="button" tabIndex={0} onClick={() => onOpen(row)}
       onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) onOpen(row); }}>
-      {(task.source || dup || window.TM.pendingProposals(task).length > 0) && (
+      {(task.source || dup || window.TM.pendingProposals(task).length > 0 || (task.emails || []).length > 0) && (
         <div className="tcard-top">
           <window.SourceChip source={task.source} />
           <window.DupChip task={task} />
           {window.TM.pendingProposals(task).length > 0 && <span className="chip chip-proposal">הצעה</span>}
+          <MailChip emails={task.emails} />
         </div>
       )}
       <div className="tcard-title">
@@ -489,7 +542,7 @@ function RowList({ title, rows, empty, onOpen, onToggleDone, userEmail, render }
                   <span className="rl-title">{r.task.title}</span>
                   <span className="rl-sub">{[r.project.name, r.city.name].filter(Boolean).join(" · ")}</span>
                 </span>
-                <span className="rl-side">{render(r)}</span>
+                <span className="rl-side">{render(r)}<MailChip emails={r.task.emails} compact /></span>
               </div>
             </li>
           ))}
@@ -522,7 +575,7 @@ function TaskTable({ rows, onOpen, onToggleDone, userEmail }) {
                 <td className="tt-title">
                   {onToggleDone && mayQuickDone(task, userEmail) &&
                     <DoneToggle task={task} onToggle={(el) => onToggleDone(r, el)} />}
-                  <span>{task.title}</span> <window.DupChip task={task} />
+                  <span>{task.title}</span> <window.DupChip task={task} /> <MailChip emails={task.emails} compact />
                 </td>
                 <td>{task.source ? <window.SourceChip source={task.source} /> : <span className="muted">—</span>}</td>
                 <td><window.AreaChip area={r.area} /></td>
@@ -552,50 +605,6 @@ function useNarrow(q = "(max-width: 640px)") {
     return () => mq.removeEventListener("change", on);
   }, [q]);
   return narrow;
-}
-
-function PhoneHome({ allRows, inboxRows, hours, onOpen, onShowBoard, actions }) {
-  // Contract helper on the visible set (private areas stay hidden):
-  // approved, open, dated tasks only, by urgency score.
-  const byId = new Map(allRows.map(r => [r.task.id, r]));
-  const top = window.TM.listTopUrgent(allRows.map(r => r.task), { limit: 3 }).map(t => byId.get(t.id));
-  const undated = allRows.filter(r => isOpenRow(r) && isBoardRow(r) && !r.task.due).length;
-  const markDone = (r) => actions.updateTask(r.city.id, r.project.id, r.task.id, { status: "done" });
-  const L = computeLoad(allRows, hours);
-  return (
-    <div className="phone-home">
-      <div className="ph-top">
-        <h1 className="tb-title">היום</h1>
-        <span className="ph-sub">{new Date().toLocaleDateString("he-IL", { weekday: "long", day: "numeric", month: "short" })}</span>
-      </div>
-      {L.today && (
-        <section className="panel load-panel">
-          <LoadLine title="עומס היום" lo={L.today.lo} hi={L.today.hi} cap={L.cap} />
-        </section>
-      )}
-      <p className="ph-label">3 הכי דחופות</p>
-      {top.length === 0 ? (
-        <div className="panel-empty">אין משימות פתוחות עם תאריך יעד.</div>
-      ) : (
-        <ol className="ph-list">
-          {top.map((r, i) => (
-            <li key={r.task.id} className="ph-item">
-              <span className="ph-rank">{i + 1}</span>
-              <div className="ph-card">
-                <TaskCard row={r} onOpen={onOpen} showDuration />
-                <button className="btn btn-sm ph-done" onClick={() => markDone(r)}>{window.Icon.check}<span>בוצע</span></button>
-              </div>
-            </li>
-          ))}
-        </ol>
-      )}
-      <div className="ph-more">
-        {undated > 0 && <span>עוד {undated} משימות פתוחות ללא תאריך יעד</span>}
-      </div>
-      <QuickReview rows={inboxRows} actions={actions} onOpen={onOpen} />
-      <button className="btn btn-primary ph-board" onClick={onShowBoard}>ללוח המלא</button>
-    </div>
-  );
 }
 
 // ── Work hours (per device for now) and load vs. available time ──
@@ -719,45 +728,6 @@ function LoadPanel({ rows, hours }) {
   );
 }
 
-// ── Phone: one review card at a time ──
-function QuickReview({ rows, actions, onOpen }) {
-  const [i, setI] = vUseState(0);
-  if (!rows.length) return null;
-  const idx = Math.min(i, rows.length - 1);
-  const r = rows[idx];
-  const pending = window.TM.pendingProposals(r.task);
-  const reject = () => {
-    if (confirm(`לדחות ולמחוק את «${r.task.title}»?`)) actions.deleteTask(r.city.id, r.project.id, r.task.id);
-  };
-  return (
-    <section className="qr">
-      <div className="qr-head">
-        <span>סקירה מהירה · {rows.length} מהבוטים</span>
-        <span className="qr-nav">
-          <button type="button" aria-label="הקודם" disabled={idx === 0} onClick={() => setI(idx - 1)}>›</button>
-          <span>{idx + 1} / {rows.length}</span>
-          <button type="button" aria-label="הבא" disabled={idx >= rows.length - 1} onClick={() => setI(idx + 1)}>‹</button>
-        </span>
-      </div>
-      <TaskCard row={r} onOpen={onOpen} showDuration />
-      <div className="qr-actions">
-        {r.task.awaitingReview ? (
-          <>
-            <button className="btn btn-primary" onClick={() => actions.approveTask(r.task.id)}>{window.Icon.check}<span>אשר</span></button>
-            <button className="btn" onClick={() => onOpen(r)}>{window.Icon.edit}<span>ערוך</span></button>
-            <button className="btn btn-ghost" onClick={reject}>דחה</button>
-          </>
-        ) : pending[0] ? (
-          <>
-            <button className="btn btn-primary" onClick={() => actions.acceptProposal(r.task.id, pending[0].id)}>{window.Icon.check}<span>קבל הצעה</span></button>
-            <button className="btn" onClick={() => actions.rejectProposal(r.task.id, pending[0].id)}>דחה הצעה</button>
-          </>
-        ) : null}
-      </div>
-    </section>
-  );
-}
-
 // ── Admin («ניהול») ──
 function AdminView({ data, actions, userEmail, theme, onToggleTheme, onExport, onImport, onReset, localMode, children }) {
   const [hours, setHours] = useWorkHours();
@@ -841,12 +811,6 @@ function TaskBoard({ data, actions, search, userEmail, userName }) {
   const setBoardView = (v) => { setView(v); try { localStorage.setItem("tm_board_view", v); } catch (e) {} };
   const narrow = useNarrow();
   const [hours] = useWorkHours();
-  // Phone: the app opens on the top-urgent list; the full board is one tap away
-  // (remembered for this browser session only).
-  const [fullOnPhone, setFullOnPhone] = vUseState(() => {
-    try { return sessionStorage.getItem("tm_phone_full") === "1"; } catch (e) { return false; }
-  });
-  const showFull = (v) => { setFullOnPhone(v); try { sessionStorage.setItem("tm_phone_full", v ? "1" : ""); } catch (e) {} };
   const me = (userName || "").split(" ")[0];
   const setGroup = (g) => { setGroupBy(g); try { localStorage.setItem("tm_board_group", g); } catch (e) {} };
 
@@ -899,25 +863,45 @@ function TaskBoard({ data, actions, search, userEmail, userName }) {
     />
   );
 
-  if (narrow && !fullOnPhone && !search) {
-    return (
-      <div className="tb">
-        <PhoneHome allRows={allRows} inboxRows={inbox} hours={hours} onOpen={openRow}
-          onShowBoard={() => showFull(true)} actions={actions} />
-        {modal}
-      </div>
-    );
-  }
   const tableOn = view === "table" && !narrow;
+  // «חשוב היום»: the big task, then up to 3 most urgent due by today.
+  const todayIso = window.TM.localISO(new Date());
+  const focus = window.TM.focusTaskOf(board.map(r => r.task), todayIso);
+  const focusRow = focus && board.find(r => r.task.id === focus.task.id);
+  const topToday = window.TM.listTopUrgent(board.map(r => r.task), { limit: 4 })
+    .filter(t => t.due <= todayIso && (!focus || t.id !== focus.task.id)).slice(0, 3)
+    .map(t => board.find(r => r.task.id === t.id)).filter(Boolean);
 
   return (
     <div className="tb">
       {narrow && (
-        <button className="btn btn-sm ph-back" onClick={() => showFull(false)}>‹ הכי דחוף עכשיו</button>
+        <button className="btn btn-sm ph-back" onClick={() => window.go("/")}>‹ חזרה להיום</button>
       )}
       <div className="tb-head">
         <h1 className="tb-title">{new Date().toLocaleDateString("he-IL", { weekday: "long", day: "numeric", month: "long" })}</h1>
       </div>
+
+      {!search && (
+        <section className="panel today-strip" aria-label="חשוב היום">
+          <div className="panel-head">
+            <h2>חשוב היום</h2>
+            <a className="ts-home" href="#/" onClick={(e) => { e.preventDefault(); window.go("/"); }}>לדף הבית</a>
+          </div>
+          {!focusRow && !topToday.length ? <div className="panel-empty">אין משימות דחופות להיום.</div> : (
+            <div className="ts-row">
+              {focusRow && (
+                <div className="ts-focus">
+                  <span className="ts-label">המשימה הגדולה</span>
+                  <TaskCard row={focusRow} onOpen={openRow} compact onToggleDone={toggleDone} userEmail={userEmail} />
+                </div>
+              )}
+              {topToday.map(r => (
+                <TaskCard key={r.task.id} row={r} onOpen={openRow} compact onToggleDone={toggleDone} userEmail={userEmail} />
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       <LoadPanel rows={allRows} hours={hours} />
 
@@ -1058,7 +1042,7 @@ function ProjectCombo({ options, value, onChange }) {
 
 // ── Quick add: a new task from anywhere, filed to a project in the same form ──
 const LAST_PROJECT_KEY = "tm-last-project";
-function QuickAddModal({ data, actions, userEmail, onClose }) {
+function QuickAddModal({ data, actions, userEmail, onClose, initial, onSaved }) {
   const tree = vUseMemo(() => window.visibleTree(data, userEmail), [data, userEmail]);
   const options = [];
   for (const { area, clients } of tree)
@@ -1089,6 +1073,7 @@ function QuickAddModal({ data, actions, userEmail, onClose }) {
     <window.TaskModal
 
       task={null}
+      initial={initial}
       topSlot={picker}
       projectTasks={sel ? sel.project.tasks : []}
       onClose={onClose}
@@ -1097,6 +1082,7 @@ function QuickAddModal({ data, actions, userEmail, onClose }) {
         actions.addTask(sel.city.id, sel.project.id, fields);
         try { localStorage.setItem(LAST_PROJECT_KEY, key); } catch (e) {}
         if (window.toastInfo) window.toastInfo("משימה נוספה", sel.project.name);
+        if (onSaved) onSaved();
         onClose();
       }}
     />
@@ -1872,4 +1858,9 @@ function ProjectView({ data, actions, search, cityId, projectId, userEmail }) {
   );
 }
 
+Object.assign(window, {
+  boardRows, questionRows, rowMatches, isOpenRow, isBoardRow, isWaitingRow, followUpOf, FollowUpText,
+  DueText, DoneToggle, mayQuickDone, quickDone, MailChip, RowList, AreaStrip, useNarrow, useWorkHours,
+  computeLoad, byUrgency,
+});
 Object.assign(window, { waitingName, AdminView, QuickAddModal, TopBar, Crumbs, TaskBoard, TaskCard, DashboardView, AreaView, CityView, ProjectView });

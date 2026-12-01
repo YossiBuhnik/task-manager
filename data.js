@@ -568,8 +568,12 @@
   // Open approved tasks that have a due date, score descending.
   // No-due and awaitingReview tasks are excluded unless opted in.
   // Confirmed: phone top-urgent shows approved tasks only.
+  // Questions (kind "question") live in their own section, never in task lists.
+  const isQuestion = (task) => !!(task && task.kind === "question");
+
   const listByUrgency = (tasks, { includeDone = false, includeAwaitingReview = false, today } = {}) =>
     (tasks || [])
+      .filter((t) => !isQuestion(t))
       .filter((t) => (includeDone || isOpenTask(t)) && hasDueDate(t))
       .filter((t) => includeAwaitingReview || !t.awaitingReview)
       .slice()
@@ -581,6 +585,116 @@
 
   const listInbox = (tasks) =>
     (tasks || []).filter((t) => t && t.awaitingReview && isOpenTask(t));
+
+  // ── Home page helpers (pure; all dates are the device's local calendar) ──
+  const pad2 = (n) => String(n).padStart(2, "0");
+  const localISO = (d) => {
+    const dt = d instanceof Date ? d : new Date(d);
+    return dt.getFullYear() + "-" + pad2(dt.getMonth() + 1) + "-" + pad2(dt.getDate());
+  };
+  const addDaysISO = (iso, n) => {
+    const [y, m, d] = String(iso).split("-").map(Number);
+    return localISO(new Date(y, m - 1, d + n));
+  };
+  // Today / tomorrow / the rest of the week (day after tomorrow up to the
+  // coming Saturday; when that is closer than the day after tomorrow, the
+  // Saturday after it). Overdue goes to today.
+  const dayRanges = (todayIso) => {
+    const [y, m, d] = String(todayIso).split("-").map(Number);
+    const dow = new Date(y, m - 1, d).getDay();
+    let toSat = 6 - dow;
+    if (toSat < 2) toSat += 7;
+    return {
+      today: todayIso,
+      tomorrow: addDaysISO(todayIso, 1),
+      weekFrom: addDaysISO(todayIso, 2),
+      weekTo: addDaysISO(todayIso, toSat),
+    };
+  };
+  const dayBucketOf = (due, todayIso) => {
+    if (!due || !/^\d{4}-\d{2}-\d{2}$/.test(due)) return null;
+    const r = dayRanges(todayIso);
+    if (due <= r.today) return "today";
+    if (due === r.tomorrow) return "tomorrow";
+    if (due >= r.weekFrom && due <= r.weekTo) return "week";
+    return null;
+  };
+  // Sort inside a day column: clock time first (untimed last), then urgency.
+  const byTimeThenUrgency = (todayIso) => (a, b) => {
+    const ta = a.time || "99:99", tb = b.time || "99:99";
+    if (a.due !== b.due && (a.due || "") && (b.due || "")) return a.due < b.due ? -1 : 1;
+    if (ta !== tb) return ta < tb ? -1 : 1;
+    return urgencyOf(b).score - urgencyOf(a).score;
+  };
+  // Tasks → { today, tomorrow, week }: open, approved, not questions.
+  const dayBuckets = (tasks, todayIso) => {
+    const out = { today: [], tomorrow: [], week: [] };
+    for (const t of tasks || []) {
+      if (!t || !isOpenTask(t) || t.awaitingReview || isQuestion(t)) continue;
+      const b = dayBucketOf(t.due, todayIso);
+      if (b) out[b].push(t);
+    }
+    const cmp = byTimeThenUrgency(todayIso);
+    out.today.sort(cmp); out.tomorrow.sort(cmp); out.week.sort(cmp);
+    return out;
+  };
+
+  // «המשימה הגדולה של היום»: focusDate == today wins; otherwise the most
+  // urgent open approved task due today or earlier.
+  const focusTaskOf = (tasks, todayIso) => {
+    const open = (tasks || []).filter((t) => t && !t.awaitingReview && !isQuestion(t));
+    const marked = open.find((t) => t.focusDate === todayIso);
+    if (marked) return { task: marked, marked: true };
+    const due = open.filter((t) => isOpenTask(t) && t.due && t.due <= todayIso)
+      .sort((a, b) => urgencyOf(b).score - urgencyOf(a).score);
+    return due.length ? { task: due[0], marked: false } : null;
+  };
+  const firstStepOf = (task) => {
+    if (!task) return "";
+    if (task.firstStep && String(task.firstStep).trim()) return String(task.firstStep).trim();
+    return "";
+  };
+
+  // Mail links: https only. Gmail links get authuser so they open in the
+  // right account. Anything else → null (shown as text, never as a link).
+  const DEFAULT_MAIL_USER = "yossib@tskeng-il.co.il";
+  const mailHref = (url, authuser = DEFAULT_MAIL_USER) => {
+    if (typeof url !== "string") return null;
+    let u;
+    try { u = new URL(url.trim()); } catch (e) { return null; }
+    if (u.protocol !== "https:") return null;
+    if (u.hostname === "mail.google.com" && authuser && !u.searchParams.has("authuser")) {
+      u.searchParams.set("authuser", authuser);
+    }
+    return u.toString();
+  };
+
+  // Agenda: groups of overlapping timed events (2+ items) → conflicts.
+  const toMin = (hhmm) => {
+    const m = /^(\d{1,2}):(\d{2})/.exec(hhmm || "");
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+  };
+  const findConflicts = (events) => {
+    const timed = (events || [])
+      .filter((e) => e && !e.allDay && toMin(e.start) != null)
+      .map((e) => ({ e, s: toMin(e.start), f: Math.max(toMin(e.end) ?? toMin(e.start) + 1, toMin(e.start) + 1) }))
+      .sort((a, b) => a.s - b.s || a.f - b.f);
+    const groups = [];
+    let cur = null;
+    for (const x of timed) {
+      if (cur && x.s < cur.f) { cur.items.push(x.e); cur.f = Math.max(cur.f, x.f); }
+      else { if (cur && cur.items.length > 1) groups.push(cur); cur = { start: x.e.start, items: [x.e], f: x.f }; }
+    }
+    if (cur && cur.items.length > 1) groups.push(cur);
+    return groups.map((g) => ({ start: g.start, items: g.items }));
+  };
+
+  const MONEY_KINDS = [
+    { key: "sign", label: "לחתימה" },
+    { key: "collect", label: "לגבייה" },
+    { key: "credit", label: "זיכוי" },
+    { key: "other", label: "אחר" },
+  ];
 
   // Open task with an explicit waitingOn party, or status "waiting".
   // Assignee and source do not count.
@@ -1060,6 +1174,8 @@
     newArea, newCity, newProject, newTask, standardTasks,
     canSee, todoScore,
     urgencyOf, listByUrgency, listTopUrgent, listInbox, isWaitingOnOthers,
+    isQuestion, localISO, addDaysISO, dayRanges, dayBucketOf, dayBuckets,
+    focusTaskOf, firstStepOf, mailHref, findConflicts, MONEY_KINDS,
     pendingProposals, decideProposal,
     isValidDuration, formatDuration, toMinutes,
     FLAGS, YOSSI_EMAIL, isYossi, isBotSourceKey,
