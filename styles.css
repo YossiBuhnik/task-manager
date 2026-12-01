@@ -2587,3 +2587,19 @@ div.hm-item-title { cursor: inherit; }
 }
 .hm-nav .hm-nav-ico > svg.hm-ico { width: 24px !important; height: 24px !important; flex: 0 0 24px; }
 @media (max-width: 640px) { .hm-nav .hm-nav-ico > svg.hm-ico { width: 21px !important; height: 21px !important; flex-basis: 21px; } }
+
+/* ── Home: area colors (same tones as the board) and calendar colors ── */
+.cal-tsk   { --t: var(--accent); }
+.cal-tasks { --t: #14b8a6; }
+.cal-other { --t: var(--ink-3, #94a3b8); }
+.hm .hm-tone[class*="tone-"] { border-inline-start: 4px solid var(--t); }
+.hm .hm-list > .hm-tone[class*="tone-"] { padding-inline-start: 12px; }
+.hm .hm-focus.hm-tone[class*="tone-"] { border-inline-start-color: var(--t); }
+.hm .tcard[class*="tone-"] { border-inline-start: 4px solid var(--t); }
+.hm .hm-dot[class*="tone-"]::before, .hm .hm-dot[class*="cal-"]::before {
+  content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--t); margin-inline-end: 6px; vertical-align: middle; flex: none;
+}
+.hm .hm-ev.hm-dot { flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: 0; }
+.hm .hm-ev.hm-dot::before { align-self: center; }
+.hm .hm-ev.hm-dot .hm-ev-sub { flex-basis: 100%; padding-inline-start: 14px; }
