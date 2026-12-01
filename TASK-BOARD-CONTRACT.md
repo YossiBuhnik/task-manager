@@ -1,7 +1,7 @@
 # Task board contract — מנהל המשימות
 
-Locked in PR0. Change this contract only in an Ido PR that Yossi has approved.
-Decisions below are Yossi's (23/11/2026, Asia/Jerusalem). Temporary name is no longer in use: the app name is **מנהל המשימות**.
+Locked in PR0; amended 01/12/2026 (ownership split, home page fields). Change this contract only in a PR that Yossi has explicitly approved (§9).
+Decisions below are Yossi's (23/11/2026 and 01/12/2026, Asia/Jerusalem). Temporary name is no longer in use: the app name is **מנהל המשימות**.
 
 This file is the shared source of truth for data shape, urgency, UI-callable APIs, file ownership, and merge order. Implementation of writes (PR1), bot ingress (PR2), and migration (PR3) must follow it. UI work (PR4–PR5) may use a mock of this interface until the data layer lands.
 
@@ -29,7 +29,24 @@ Path: `teams/main/tasks/{id}`.
 | `visibility` | no | `shared` \| `private` | Denormalized from the area/client/project for rules. |
 | `owner` | no | email or `null` | Denormalized; private items are readable only by this owner. |
 
-Preserved optional / legacy fields (do not drop): `assignee`, `notes`, `time`, `participants`, `emails` (`{title,url}[]`), `dependsOn` (`id[]`), `recur`, `pos`, and legacy `duration` (optional compatibility; migration sets `durationMin = durationMax = duration`, default 60).
+Preserved optional / legacy fields (do not drop): `assignee`, `notes`, `time`, `participants`, `emails` (`{title,url}[]`), `waitingOn`, `waitingFollowUp` (ISO date or `""`), `dependsOn` (`id[]`), `recur`, `pos`, and legacy `duration` (optional compatibility; migration sets `durationMin = durationMax = duration`, default 60).
+
+`emails`: at most 10 entries; each `{ title: string, url: string }` with an `https:` URL. The UI shows `http:` or other schemes as plain text, never as a link.
+
+### Home page fields (added 01/12/2026, all optional, additive only)
+
+| Field | Type / values | Notes |
+|---|---|---|
+| `focusDate` | ISO `YYYY-MM-DD` or `""` | «המשימה הגדולה של היום» when equal to today (Asia/Jerusalem). Set by Yossi (app) or Joe (bridge `updateTask`). |
+| `firstStep` | string, ≤ 300 chars | «צעד ראשון». Empty → UI falls back to the first line of `notes`. |
+| `money` | boolean | «כסף» flag. |
+| `moneyKind` | `sign` \| `collect` \| `credit` \| `other` | Optional sub-tag. |
+| `amount` | number (₪) | Optional. Readable only by Yossi and the bots (rules: team member; bridge tokens). UI hides it until tapped. Revisit before the app is shared with employees. |
+| `kind` | `task` \| `question` | Missing = `task`. Questions are shown only in their own «שאלות פתוחות» section: they are excluded from the board, urgency lists, top-urgent, load, and the today / tomorrow / week columns. |
+| `recommendation` | string | Joe's recommended answer for a question. |
+| `answer`, `answeredAt` | string; ISO timestamp | Set when Yossi answers; a question with an answer is `done`. |
+
+Fields not listed here or above are not part of the contract; writers must not invent new ones without a contract PR.
 
 Areas, clients, and projects stay on the team document. The new model does not store `tasks` arrays on those objects as source of truth. The legacy `teams/main` `state` blob is **not** deleted (see §8).
 
@@ -72,10 +89,11 @@ Store selectors (logic lives in `data.js` as pure helpers; `store.jsx` wraps the
 - `store.listTopUrgent({ limit: 3 })` — first `limit` results of the above (default 3, phone home uses 2–3). **Tasks with no due date are excluded**, even if their `todoScore` is high. **Unapproved (`awaitingReview: true`) tasks are excluded.**
 - `store.listInbox()` — open tasks with `awaitingReview: true`.
 - `listWaitingOnOthers` is deferred.
+- From the home-page work on, tasks with `kind: "question"` are excluded from all of the above except an explicit question list.
 
 ## 3. UI-callable interface
 
-UI (Claude Code) may **call** these, and may not edit their implementing files. If a function is missing, Claude asks Ido; it does not add it to `store.jsx` or `data.js`.
+UI components call these instead of reaching into Firestore. Claude Code owns and may extend the implementing files (§4); a new or changed function that alters behavior listed here goes through a contract PR.
 
 From `store.jsx` / `data.js` (existing, plus the PR1 wrappers above):
 
@@ -88,33 +106,33 @@ UI requirements agreed for PR4–PR5 (same visual language as the concept sketch
 
 Sketch: https://cursor.com/canvas/store-a42c6161-6ada-4105-9179-315e46d1d769/ba7de791-e80e-4d93-bb59-516df1685d1d
 
-## 4. File ownership — no overlap
+## 4. Ownership (Yossi, 01/12/2026)
 
-| File | Owner | Notes |
+The split of 23/11/2026 is replaced:
+
+- **Claude Code** owns this contract and `BOT-WRITE-SPEC.md`, the data and write layer (`cloud.jsx`, `store.jsx`, `data.js`, `firebase-config.js`), `firestore.rules`, the bridge (`bridge/`), migration and bot clients, `index.html`, `service-worker.js`, `SETUP.md`, the tests, and part of the UI.
+- **Ido (Grok)** works mainly on UI: design sketches, and sometimes UI code that Yossi passes on. Claude implements the sketches in the UI files (`views.jsx`, `components.jsx`, `styles.css`, `app.jsx`, `taskmap.jsx`, `tweaks-panel.jsx`, `manifest.webmanifest`, and new UI files).
+- Ido's sketches may contain real personal data. They stay outside the repo and are never copied into code, tests, fixtures, screenshots or PRs.
+
+## 4a. Planned collections (home page, not yet live)
+
+Each lands with its own phase, rules, and rule tests. None stores secrets or tokens. Only Apps Script (`bridge/`, running as Yossi, writing with the service account) creates documents; nothing deletes them.
+
+| Path | Fields | Client access |
 |---|---|---|
-| `cloud.jsx` | Ido only | Claude does not touch. |
-| `store.jsx` | Ido only | Contract implementation (`useStore`, actions, selectors, existing `useRoute` / `go`). Claude only calls the interface. |
-| `data.js` | Ido only | Urgency stays here. Claude calls contract APIs, does not edit. |
-| `firebase-config.js` | Ido only | |
-| `firestore.rules` | Ido only | Draft in PR0; deploy only after Yossi approves. |
-| `index.html` | Ido | Firebase / SDK / `data.js` / `cloud.jsx` / `store.jsx` tags. Claude asks Ido for a new UI script tag. |
-| `service-worker.js` | Ido | Cache list and version. Claude asks Ido when a UI asset is added. |
-| `SETUP.md`, migration script, bot client, endpoint | Ido | |
-| `views.jsx`, `components.jsx`, `styles.css`, `app.jsx`, `taskmap.jsx`, `tweaks-panel.jsx` | Claude Code | Sketch UI plus desktop table, duration range, phone home. |
-| `manifest.webmanifest` | Claude Code | Name / colors; display name **מנהל המשימות**. |
-
-Request a change to the other side's files; do not edit them. Only the owner changes the file, and only after Yossi's approval if the change amends this contract.
+| `teams/{teamId}/infoItems/{itemId}` | `id`, `section` (`info` \| `tenders` \| `waiting`), `title`, `project`, `link`, `status`, `source`, `digestAt`, `firstSeenInDigestAt`, `seenAt` (null or timestamp), `seenBy` | Yossi reads; Yossi may update `seenAt` / `seenBy` only. `itemId` is a stable hash of the normalized link (Gmail thread id), else of `section` + `project` + `title`. A new digest never clears `seenAt`. |
+| `teams/{teamId}/digests/{bot}` | `bot`, `updatedAt`, `summary`, `counts` (per section) | Yossi reads only. |
+| `teams/{teamId}/agenda/{YYYY-MM-DD}` | `events[]` (`id`, `calendarKey`, `title`, `start`, `end`, `allDay`, `location`, `htmlLink`, `taskId`), `syncedAt` | Yossi reads only. Calendars: TSK and «משימות» (Mifne later). |
 
 ## 5. Branches and merge order
 
-Branches: `ido/contract`, `ido/data-layer`, `ido/bot-writes`, `ido/migrate`, `claude/ui-sketch`.
+Branches (historical): `ido/contract`, `ido/data-layer`, `ido/bot-writes`, `ido/migrate`, `claude/ui-sketch`. New work uses `claude/<topic>` branches, one PR per phase.
 
 - All work is on a branch and goes in as a PR. **No push or merge to `main` without Yossi's approval.**
 - Merge order: **PR0 → PR1 → PR3 → PR2**.
   - PR3 is the migration window (§8). PR2 may be prepared in parallel after PR1, but bots write to the new collection only after a successful PR3 migration.
   - PR4–PR5 may be written against a mock once PR0 is merged. Live data only after PR1 (and after PR3 if real tasks are required).
 - Whoever merges later rebases onto updated `main`.
-- Conflicts in Ido's files: Claude does not resolve them by editing those files. Conflicts in Claude's files: Ido does not resolve them by editing those files.
 - Claude does not push to `main` and does not merge.
 
 ## 6. Decisions (23/11/2026)
@@ -128,6 +146,14 @@ Branches: `ido/contract`, `ido/data-layer`, `ido/bot-writes`, `ido/migrate`, `cl
 7. **Duration is always a range** `durationMin` / `durationMax`, stored as integer minutes (`1 ≤ min ≤ max ≤ 14400`, 30 work days of 8 hours = 10 calendar days of 24h). Optional `durationUnit` (`min` | `hour` | `day`) is the unit picked in the form and is display-only. A day = 8 work hours = 480 minutes [לאימות]. When min and max are equal, display one number.
 8. App name: **מנהל המשימות**.
 9. UI follows the concept sketch, plus the desktop duration column and the phone home of the top 2–3 urgent tasks, in the same visual language.
+
+### Decisions (01/12/2026)
+
+10. **Home page, option B** replaces the Notion page «🤝 ג'ו — היום» as the morning screen. The current board moves to `#/board` unchanged (including its delete actions); the home page at `#/` has no delete path.
+11. **Drive digests and Google Calendar** are read by Apps Script in the bridge project (time triggers), written as snapshots to the collections in §4a. The browser never requests Drive or Calendar scopes.
+12. **Yossi's edit of an `awaitingReview` bot task** goes through the bridge `updateTask` with `correctionReason`, authenticated by Yossi's Firebase ID token (verified server-side; actor `yossi`). No static token in client code. Unavailable offline.
+13. **Mifne calendar** (Outlook): later, not in the home-page phases.
+14. Rule changes for new collections come with emulator-backed rule tests (from phase 3).
 
 Client writes never replace the whole team `state` blob once PR1 lands (`setDoc` of the full blob with `merge: false` is the current overwrite risk). Legacy `teams/main` remains readable as a fallback and is not deleted by migration.
 
@@ -167,4 +193,4 @@ Script name (repo is flat): `migrate-tasks.js`.
 
 ## 9. Contract-change rule
 
-Amendments require a PR by Ido and Yossi's explicit approval. A comment, a UI PR, or a bot-write PR cannot silently change this contract.
+Amendments require a PR (normally by Claude Code) and Yossi's explicit approval. A comment, a UI PR, or a bot-write PR cannot silently change this contract.
