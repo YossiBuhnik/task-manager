@@ -33,6 +33,14 @@ eq("gmail thread normalized", F.normalizeLink(g1), "gmail:FMfcgzQabcdefgh123");
 eq("same thread, other folder and account → same id", F.itemId({ link: g1 }), F.itemId({ link: g2 }));
 is("different thread → different id", F.itemId({ link: g1 }) !== F.itemId({ link: g1.replace("123", "124") }));
 eq("other https link drops query", F.normalizeLink("https://example.org/t/1?utm=x#frag"), "https://example.org/t/1");
+const s1 = "https://mail.google.com/mail/?authuser=x#search/from%3Aa%40example.org%20subject%3A%22RFI-19%22";
+const s2 = "https://mail.google.com/mail/?authuser=x#search/from%3Aa%40example.org%20subject%3A%22RFI-20%22";
+eq("search link keyed by its query", F.normalizeLink(s1), 'gmail-search:from:a@example.org subject:"RFI-19"');
+is("two search links → two ids", F.itemId({ link: s1 }) !== F.itemId({ link: s2 }));
+eq("thread opened from a search keeps the thread id", F.normalizeLink("https://mail.google.com/mail/u/0/#search/rfi/FMfcgzQabcdefgh123"), "gmail:FMfcgzQabcdefgh123");
+eq("search links in one digest are not duplicates", F.planImport({ items: [
+  { section: "info", title: "A", link: s1 }, { section: "info", title: "B", link: s2 }] }, { id: "f", name: "michal-2026-12-01-1345.json" }, {}, "now").creates.length, 2);
+eq("digest carries the import version", F.planImport({}, { id: "f", name: "michal-2026-12-01-1345.json" }, {}, "now").digest.importVersion, F.IMPORT_VERSION);
 eq("http link ignored", F.normalizeLink("http://example.org/x"), "");
 eq("no link → section|project|title", F.itemId({ section: "info", project: "P", title: "T" }), F.itemId({ section: "info", project: " P ", title: "T  " }));
 is("ids look like i_ + 16 hex", /^i_[0-9a-f]{16}$/.test(F.itemId({ title: "x" })));
