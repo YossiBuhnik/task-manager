@@ -72,17 +72,26 @@
   }
 
   // A Gmail link names one thread/message by the last path segment of its
-  // hash (#inbox/ID, #all/ID, #label/x/ID, #search/q/ID). Other links: the
-  // URL without query string. Account switches (authuser, u/0, u/1) and
-  // folder names do not change the identity.
+  // hash (#inbox/ID, #all/ID, #label/x/ID, #search/q/ID). A search link with
+  // no thread (#search/<query>) is named by its query. Other links: the URL
+  // without query string. Account switches (authuser, u/0, u/1) and folder
+  // names do not change the identity.
   function normalizeLink(link) {
     var s = httpsOrEmpty(link);
     if (!s) return "";
     var g = /^https:\/\/mail\.google\.com\/[^#]*#(.+)$/.exec(s);
     if (g) {
-      var segs = g[1].split("?")[0].split("/").filter(Boolean);
+      var frag = g[1].split("?")[0];
+      var segs = frag.split("/").filter(Boolean);
+      var isQuery = segs[0] === "search" && segs.length === 2;
       var id = segs[segs.length - 1];
-      if (id && /^[A-Za-z0-9_-]{8,}$/.test(id)) return "gmail:" + id;
+      if (!isQuery && id && /^[A-Za-z0-9_-]{8,}$/.test(id)) return "gmail:" + id;
+      if (isQuery) {
+        var q = segs[1];
+        try { q = decodeURIComponent(q.replace(/\+/g, " ")); } catch (e) { /* keep raw */ }
+        q = q.replace(/\s+/g, " ").trim();
+        if (q) return "gmail-search:" + q;
+      }
     }
     return s.split("#")[0].split("?")[0].replace(/\/+$/, "");
   }
@@ -97,6 +106,10 @@
 
   // Content fields that a newer digest may refresh. Never seenAt / seenBy /
   // decision / firstSeenInDigestAt: those belong to Yossi's marks.
+  // Bump when item ids or fields change, so Feeds.gs re-imports the latest
+  // digest even though its file was already imported.
+  var IMPORT_VERSION = 2;
+
   var CONTENT_FIELDS = ["section", "title", "project", "link", "status", "note", "deadline", "source", "digestAt", "fileId"];
 
   // report: parsed JSON; file: { id, name } from latestPerBot; existing: { id: true }.
@@ -143,7 +156,7 @@
       digest: {
         bot: bot, source: source, updatedAt: digestAt,
         summary: cleanStr(report && report.summary, 2000),
-        counts: counts, fileId: (file && file.id) || "", importedAt: nowIso,
+        counts: counts, fileId: (file && file.id) || "", importedAt: nowIso, importVersion: IMPORT_VERSION,
       },
       creates: creates, updates: updates, skipped: skipped,
     };
@@ -155,7 +168,7 @@
   }
 
   var api = {
-    SECTIONS: SECTIONS, BOT_SOURCE: BOT_SOURCE, CONTENT_FIELDS: CONTENT_FIELDS,
+    SECTIONS: SECTIONS, BOT_SOURCE: BOT_SOURCE, CONTENT_FIELDS: CONTENT_FIELDS, IMPORT_VERSION: IMPORT_VERSION,
     parseReportName: parseReportName, latestPerBot: latestPerBot,
     normalizeLink: normalizeLink, itemId: itemId, planImport: planImport, importLogLine: importLogLine,
   };

@@ -33,7 +33,7 @@ function importDigests() {
     var file = latest[bot];
     var current = firestoreGet_("teams/main/digests/" + bot);
     var cur = current ? fromFirestoreDoc_(current) : null;
-    if (cur && cur.fileId === file.id) continue;          // already imported
+    if (cur && cur.fileId === file.id && Number(cur.importVersion) === TMFeeds.IMPORT_VERSION) continue; // already imported
     var report;
     try {
       report = JSON.parse(DriveApp.getFileById(file.id).getBlob().getDataAsString("UTF-8"));
