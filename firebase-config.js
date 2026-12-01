@@ -38,3 +38,8 @@ window.isFirebaseConfigured = function () {
   return c.apiKey && !c.apiKey.startsWith("REPLACE")
       && c.projectId && !c.projectId.startsWith("REPLACE");
 };
+
+// Apps Script bridge /exec URL (TSK Tasks Bridge → Deploy → Manage deployments).
+// Used only to send corrections of bot tasks in review with Yossi's ID token.
+// Empty: such edits stay blocked with a message.
+window.BRIDGE_URL = window.BRIDGE_URL || "";

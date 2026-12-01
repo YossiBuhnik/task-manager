@@ -635,6 +635,35 @@ eq("update replaced emails", em.deps.tasks["t_mail000001"].doc.emails.length, 1)
 eq("update with bad email rejected", em.handle(req({ op: "updateTask", idempotencyKey: "m:upd-bad",
   payload: { id: "t_mail000001", emails: [{ url: "ftp://x" }] } })).body.error, "emails");
 
+console.log("Yossi via Firebase ID token");
+const yt = handler({ verifyIdToken: (t) => (t === "good-id-token" ? "yossib@tskeng-il.co.il" : t === "other-id-token" ? "someone@example.com" : "") });
+yt.deps.tasks["t_rev"] = {
+  doc: { id: "t_rev", title: "Bot title", source: "michal-mail", createdBy: "michal-mail", awaitingReview: true, status: "todo", due: "2026-12-05", version: 1 },
+  updateTime: "ts-1",
+};
+const yreq = (over) => Object.assign({ idToken: "good-id-token", source: "michal-mail", op: "updateTask", idempotencyKey: "yossi-app:1",
+  payload: { id: "t_rev", title: "Fixed title", correctionReason: { kind: "wording", reason: "clearer" } } }, over);
+eq("wrong account rejected", yt.handle(yreq({ idToken: "other-id-token" })).http, 401);
+eq("invalid token rejected", yt.handle(yreq({ idToken: "junk" })).http, 401);
+eq("ID token cannot add tasks", yt.handle(yreq({ op: "addTask", idempotencyKey: "yossi-app:add", payload: { title: "x" } })).body.error, "op");
+eq("ID token cannot approve", yt.handle(yreq({ op: "approveTask", idempotencyKey: "yossi-app:ap", payload: { id: "t_rev" } })).body.error, "op");
+eq("edit in review without reason blocked", yt.handle(yreq({ idempotencyKey: "yossi-app:nr", payload: { id: "t_rev", title: "No reason" } })).body.error, "correctionReason required");
+const yok = yt.handle(yreq());
+is("edit with reason ok", yok.body.ok);
+const ydoc = yt.deps.tasks["t_rev"].doc;
+eq("edit applied, correction recorded by yossi", [ydoc.title, ydoc.corrections.length, ydoc.corrections[0].by, ydoc.corrections[0].reason, ydoc.corrections[0].before.title],
+  ["Fixed title", 1, "yossi", "clearer", "Bot title"]);
+eq("task source unchanged", ydoc.source, "michal-mail");
+is("ID token never stored", !JSON.stringify(yt.deps.audit).includes("good-id-token") && !JSON.stringify(ydoc).includes("good-id-token"));
+is("same request again is idempotent", yt.handle(yreq()).body.ok && yt.deps.tasks["t_rev"].doc.corrections.length === 1);
+
+console.log("home marks need no reason");
+is("Joe sets focus on a task in review", yt.handle(req({ token: "tok-joe", source: "joe", op: "updateTask", idempotencyKey: "joe:focus",
+  payload: { id: "t_rev", focusDate: "2026-12-01", firstStep: "Call" } })).body.ok);
+eq("focus stored, no new correction", [yt.deps.tasks["t_rev"].doc.focusDate, yt.deps.tasks["t_rev"].doc.corrections.length], ["2026-12-01", 1]);
+eq("marks plus content still need a reason", yt.handle(req({ token: "tok-joe", source: "joe", op: "updateTask", idempotencyKey: "joe:mix",
+  payload: { id: "t_rev", focusDate: "2026-12-02", title: "Sneaky" } })).body.error, "correctionReason required");
+
 console.log("");
 console.log(passed + " passed, " + failed + " failed");
 process.exit(failed ? 1 : 0);

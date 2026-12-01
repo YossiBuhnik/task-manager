@@ -919,9 +919,84 @@ function DatesPage({ feeds }) {
 }
 
 // ───────────────────────────────────────────────────────────
+// Correction reason (phase 5). Editing the content of a bot task still in
+// review needs a reason; it goes to the bridge with Yossi's ID token and is
+// recorded in corrections. Marks only (focus, money, answer, waiting, mail)
+// save directly. Used by the home pages and the board.
+// ───────────────────────────────────────────────────────────
+const CORRECTION_KINDS = [["wording", "ניסוח"], ["date", "תאריך"], ["owner", "אחראי"], ["scope", "היקף"], ["duplicate", "כפילות"], ["other", "אחר"]];
+const MARK_KEYS = new Set(["focusDate", "firstStep", "money", "moneyKind", "amount", "answer", "answeredAt", "waitingOn", "waitingFollowUp", "emails"]);
+
+function correctionDiff(task, fields) {
+  const out = {};
+  for (const k of Object.keys(fields || {})) {
+    if (JSON.stringify(fields[k] ?? "") !== JSON.stringify(task[k] ?? "")) out[k] = fields[k];
+  }
+  return out;
+}
+function needsCorrection(task, changed) {
+  const bot = window.TM.isBotSourceKey && window.TM.isBotSourceKey(task.source);
+  return !!(task.awaitingReview && bot && Object.keys(changed).some(k => !MARK_KEYS.has(k)));
+}
+const CORRECTION_ERRORS = {
+  no_bridge: "כתובת הגשר עוד לא הוגדרה באפליקציה.",
+  signed_out: "צריך להיות מחובר.",
+  unauthorized: "הגשר לא זיהה את החשבון.",
+  network: "אין חיבור לגשר. נסה שוב.",
+};
+
+function useCorrectionGate() {
+  const [pending, setPending] = hUseState(null);
+  const [kind, setKind] = hUseState("wording");
+  const [reason, setReason] = hUseState("");
+  const [busy, setBusy] = hUseState(false);
+  // saveDirect: the normal save; onDone: close the editor after a correction.
+  const gate = (task, fields, saveDirect, onDone) => {
+    const changed = correctionDiff(task, fields);
+    if (!needsCorrection(task, changed)) { saveDirect(); return true; }
+    if (changed.status === "done") delete changed.status;
+    setPending({ task, changed, onDone }); setKind("wording"); setReason("");
+    return false;
+  };
+  const submit = async () => {
+    if (!window.tmCorrectTask) return;
+    setBusy(true);
+    const res = await window.tmCorrectTask(pending.task, pending.changed, { kind, reason: reason.trim() });
+    setBusy(false);
+    if (!res || !res.ok) {
+      window.toastInfo && window.toastInfo("לא נשמר", CORRECTION_ERRORS[res && res.code] || ("הגשר החזיר: " + ((res && res.code) || "שגיאה")));
+      return;
+    }
+    window.toastInfo && window.toastInfo("נשמר עם סיבת תיקון", pending.task.title);
+    const done = pending.onDone;
+    setPending(null);
+    if (done) done();
+  };
+  const modal = pending && (
+    <window.Modal title="סיבת תיקון" onClose={() => setPending(null)}
+      footer={<>
+        <button className="btn btn-primary" disabled={busy || !reason.trim()} onClick={submit}>{busy ? "שומר…" : "שמירה"}</button>
+        <button className="btn" onClick={() => setPending(null)}>ביטול</button>
+      </>}>
+      <p className="hm-item-sub">המשימה של בוט ועדיין בסקירה. התיקון יירשם כדי שהבוט ילמד ממנו.</p>
+      <div className="field">
+        <label htmlFor="corr-kind">סוג התיקון</label>
+        <select id="corr-kind" value={kind} onChange={(e) => setKind(e.target.value)}>
+          {CORRECTION_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </select>
+      </div>
+      <div className="field">
+        <label htmlFor="corr-reason">מה היה לא נכון</label>
+        <textarea id="corr-reason" autoFocus maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
+      </div>
+    </window.Modal>
+  );
+  return [gate, modal];
+}
+
+// ───────────────────────────────────────────────────────────
 // Root of the home pages
 // ───────────────────────────────────────────────────────────
-const SENSITIVE = ["title", "due", "assignee", "notes", "projectId", "priority"];
 
 function HomeView({ page, data, actions, userEmail, feeds, onQuickAdd }) {
   const [editing, setEditing] = hUseState(null);
@@ -935,18 +1010,11 @@ function HomeView({ page, data, actions, userEmail, feeds, onQuickAdd }) {
     .filter(r => r.task.status !== "done" && !r.task.awaitingReview);
   const focus = window.TM.focusTaskOf(board.map(r => r.task), window.TM.localISO(new Date()));
 
-  // Editing a bot task still in review needs a correction reason, which goes
-  // through the bridge (phase 5). Until then such edits are not saved.
+  // Editing a bot task still in review needs a correction reason (bridge).
+  const [gateSave, correctionModal] = useCorrectionGate();
   const onSave = (fields) => {
     const r = editing;
-    const t = r.task;
-    const botPending = t.awaitingReview && window.TM.isBotSourceKey && window.TM.isBotSourceKey(t.source);
-    if (botPending && SENSITIVE.some(k => (fields[k] ?? "") !== (t[k] ?? ""))) {
-      window.toastInfo && window.toastInfo("לא נשמר", "עריכת משימה בסקירה תתאפשר אחרי חיבור סיבת תיקון");
-      return;
-    }
-    actions.updateTask(r.city.id, r.project.id, t.id, fields);
-    setEditing(null);
+    if (gateSave(r.task, fields, () => actions.updateTask(r.city.id, r.project.id, r.task.id, fields), () => setEditing(null))) setEditing(null);
   };
   const toTask = (it) => onQuickAdd({ title: [it.project, it.title].filter(Boolean).join(" · "), emails: it.link ? [{ title: it.title, url: it.link }] : [], onSaved: () => feeds.mark(it.id, "") });
 
@@ -965,6 +1033,7 @@ function HomeView({ page, data, actions, userEmail, feeds, onQuickAdd }) {
       <PageHead page={PAGE_META[page] ? page : "home"} feeds={feeds} />
       <DigestStrip feeds={feeds} />
       {body}
+      {correctionModal}
       {editing && (
         <window.TaskModal
           task={editing.task}
@@ -995,4 +1064,4 @@ function homeCounts(data, userEmail, feeds) {
   };
 }
 
-Object.assign(window, { HomeView, BottomNav, useFeeds, homeCounts, HOME_NAV, PAGE_META, agendaFromDocs });
+Object.assign(window, { useCorrectionGate, correctionDiff, needsCorrection, HomeView, BottomNav, useFeeds, homeCounts, HOME_NAV, PAGE_META, agendaFromDocs });

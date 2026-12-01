@@ -353,6 +353,32 @@ function useCloud() {
     }
   }, []);
 
+  // Edit of a bot task still in review: sent to the bridge with a reason and
+  // Yossi's Firebase ID token (contract decision 12). The bridge writes the
+  // task and appends the correction; the tasks listener shows the result.
+  const correctTask = cUseCallback(async (task, fields, reason) => {
+    const url = window.BRIDGE_URL;
+    if (!url) return { ok: false, code: "no_bridge" };
+    if (mode !== "signedIn" || !fbRef.current || !fbRef.current.auth.currentUser) return { ok: false, code: "signed_out" };
+    try {
+      const idToken = await fbRef.current.auth.currentUser.getIdToken();
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({
+          idToken, op: "updateTask", source: task.source,
+          idempotencyKey: "yossi-app:" + task.id + ":" + Date.now(),
+          payload: Object.assign({ id: task.id }, fields, { correctionReason: reason }),
+        }),
+      });
+      const body = await res.json();
+      return body && body.ok ? { ok: true } : { ok: false, code: (body && (body.error || body.code)) || "error" };
+    } catch (err) {
+      console.error("correction error:", err && err.message);
+      return { ok: false, code: "network" };
+    }
+  }, [mode]);
+
   const signOut = cUseCallback(async () => {
     if (!fbRef.current) return;
     await fbRef.current.fb.signOut(fbRef.current.auth);
@@ -363,7 +389,7 @@ function useCloud() {
     readLegacyBlob: readLegacy(),
     writesEnabled,
     createTask, updateTaskDoc, moveTaskDoc, deleteTaskDoc, updateTeamState,
-    feeds, markInfoItem,
+    feeds, markInfoItem, correctTask,
   };
 }
 
