@@ -255,6 +255,7 @@ function Workspace({ cloud, installPrompt, onInstall }) {
 // ─── Root: branches on cloud auth state ──────────────────────
 function App() {
   const cloud = window.useCloud();
+  window.tmCorrectTask = cloud.correctTask;
 
   // PWA install prompt capture
   const [installPrompt, setInstallPrompt] = React.useState(null);

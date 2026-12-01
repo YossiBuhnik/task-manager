@@ -805,6 +805,7 @@ function TaskBoard({ data, actions, search, userEmail, userName }) {
   });
   const [tile, setTile] = vUseState(null);
   const [editing, setEditing] = vUseState(null);
+  const [gateSave, correctionModal] = window.useCorrectionGate();
   const [view, setView] = vUseState(() => {
     try { return localStorage.getItem("tm_board_view") || "cards"; } catch (e) { return "cards"; }
   });
@@ -855,8 +856,8 @@ function TaskBoard({ data, actions, search, userEmail, userName }) {
       projectTasks={editing.project.tasks}
       onClose={() => setEditing(null)}
       onSave={(fields) => {
-        actions.updateTask(editing.city.id, editing.project.id, editing.task.id, fields);
-        setEditing(null);
+        const e = editing;
+        if (gateSave(e.task, fields, () => actions.updateTask(e.city.id, e.project.id, e.task.id, fields), () => setEditing(null))) setEditing(null);
       }}
       onApprove={() => actions.approveTask(editing.task.id)}
       onDelete={() => actions.deleteTask(editing.city.id, editing.project.id, editing.task.id)}
@@ -946,6 +947,7 @@ function TaskBoard({ data, actions, search, userEmail, userName }) {
       <AreaStrip tree={tree} rows={allRows} />
 
       {modal}
+      {correctionModal}
     </div>
   );
 }

@@ -15,6 +15,21 @@
   var DEFAULT_RATE_WINDOW_MS = 60000;
   var IDEMPOTENCY_MAX_LEN = 200;
 
+  // Yossi reaches the bridge with his Firebase ID token (deps.verifyIdToken),
+  // only for edits that need a correction reason (updateTask / setDue).
+  var YOSSI_EMAIL = "yossib@tskeng-il.co.il";
+  var YOSSI_OPS = { updateTask: 1, setDue: 1 };
+  // Home page marks: setting only these on a bot task in review is not a
+  // correction of the bot's content, so no reason is required.
+  var MARK_FIELDS = { focusDate: 1, firstStep: 1, money: 1, moneyKind: 1, amount: 1, answer: 1, answeredAt: 1, waitingOn: 1, waitingFollowUp: 1, emails: 1 };
+
+  function touchesContent(fields) {
+    for (var k in fields) {
+      if (Object.prototype.hasOwnProperty.call(fields, k) && !MARK_FIELDS[k]) return true;
+    }
+    return false;
+  }
+
   function isAdminSource(source) {
     return source === "joe" || source === "yossi";
   }
@@ -126,6 +141,7 @@
       return { error: httpError(400, "invalid", "idempotencyKey") };
     }
     var source = body.source != null && body.source !== "" ? body.source : actor.source;
+    if (actor.viaIdToken && !YOSSI_OPS[body.op]) return { error: httpError(403, "forbidden", "op") };
     if (BOT_SOURCES.indexOf(source) === -1) return { error: httpError(400, "invalid", "source") };
     if (!isAdminSource(actor.source) && source !== actor.source) {
       return { error: httpError(403, "forbidden", "source mismatch") };
@@ -593,7 +609,7 @@
 
     var record = null;
     if (op === "updateTask" || op === "setDue") {
-      var required = isAdminSource(actor.source) && isBotCreated(existing) && existing.awaitingReview === true;
+      var required = isAdminSource(actor.source) && isBotCreated(existing) && existing.awaitingReview === true && touchesContent(fields);
       var parsed = parseCorrectionReason(payload.correctionReason, required);
       if (parsed.error) return parsed;
       if (parsed.value && isAdminSource(actor.source)) {
@@ -715,8 +731,19 @@
         try { body = JSON.parse(rawOrBody || "{}"); }
         catch (e) { return httpError(400, "invalid", "json"); }
       }
-      var token = extractToken(body, headers || {});
-      var actor = lookupToken(token, deps.tokenMap);
+      var token, actor;
+      if (body && typeof body.idToken === "string" && body.idToken) {
+        // Yossi from the app: the ID token is checked by deps.verifyIdToken
+        // (Identity Toolkit lookup in Code.gs). Never logged or stored.
+        var email = deps.verifyIdToken ? deps.verifyIdToken(body.idToken) : "";
+        if (email !== YOSSI_EMAIL) return httpError(401, "unauthorized");
+        actor = { source: "yossi", name: "yossi", viaIdToken: true };
+        token = "idtoken:yossi";
+        delete body.idToken;
+      } else {
+        token = extractToken(body, headers || {});
+        actor = lookupToken(token, deps.tokenMap);
+      }
       if (!actor) return httpError(401, "unauthorized");
 
       var now = deps.nowMs ? deps.nowMs() : Date.now();
@@ -878,6 +905,7 @@
     return {
       nowMs: opts.nowMs || function () { return Date.now(); },
       tokenMap: opts.tokenMap || {},
+      verifyIdToken: opts.verifyIdToken,
       rateBuckets: opts.rateBuckets || {},
       rateLimit: opts.rateLimit,
       migrationDone: opts.migrationDone !== false,
@@ -1129,7 +1157,7 @@
   }
 
   var api = {
-    OPS: OPS,
+    OPS: OPS, YOSSI_EMAIL: YOSSI_EMAIL, MARK_FIELDS: MARK_FIELDS,
     BOT_SOURCES: BOT_SOURCES,
     DEFAULT_RATE_LIMIT: DEFAULT_RATE_LIMIT,
     isAdminSource: isAdminSource,

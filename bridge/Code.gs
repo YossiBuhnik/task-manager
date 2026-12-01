@@ -15,6 +15,9 @@
 //                       Until then doPost refuses with 403 migration_pending
 //                       (the safe option: no legacy blob writes from this bridge).
 //   DRIVE_QUEUE_FOLDER_ID  optional; used by drainDriveQueue (5-minute trigger)
+//   FIREBASE_WEB_API_KEY   optional; the public web apiKey from firebase-config.js
+//                       (not a secret). Default below. Used only to check Yossi's
+//                       Firebase ID token for corrections sent from the app.
 //
 // Firestore writes go only to teams/main/tasks/{id}, plus
 // teams/main/idempotency/{id} and teams/main/audit/{id}.
@@ -86,6 +89,7 @@ function handleWithDeps_(raw, headers) {
   var deps = {
     nowMs: function () { return Date.now(); },
     tokenMap: tokenMap,
+    verifyIdToken: verifyIdToken_,
     rateBuckets: buckets,
     rateLimit: isFinite(rateLimit) && rateLimit > 0 ? rateLimit : TMBridge.DEFAULT_RATE_LIMIT,
     migrationDone: props.getProperty("MIGRATION_DONE") === "true",
@@ -452,4 +456,28 @@ function appendAudit_(rec) {
       }),
     },
   }]);
+}
+
+// Yossi's Firebase ID token → his email, or "" when the token is not valid.
+// Identity Toolkit checks the signature and expiry. The token is never logged.
+var DEFAULT_WEB_API_KEY = "AIzaSyC9yVP32SdMpGIPAFkR56GnauHrrnl1rHY";
+var APP_ORIGIN = "https://yossibuhnik.github.io/";
+function verifyIdToken_(idToken) {
+  var key = PropertiesService.getScriptProperties().getProperty("FIREBASE_WEB_API_KEY") || DEFAULT_WEB_API_KEY;
+  try {
+    var resp = UrlFetchApp.fetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" + encodeURIComponent(key), {
+      method: "post",
+      contentType: "application/json",
+      headers: { Referer: APP_ORIGIN },
+      payload: JSON.stringify({ idToken: idToken }),
+      muteHttpExceptions: true,
+    });
+    if (resp.getResponseCode() !== 200) { Logger.log("idtoken: lookup " + resp.getResponseCode()); return ""; }
+    var users = (JSON.parse(resp.getContentText() || "{}").users) || [];
+    var u = users[0];
+    return u && u.emailVerified && typeof u.email === "string" ? u.email.toLowerCase() : "";
+  } catch (e) {
+    Logger.log("idtoken: lookup failed");
+    return "";
+  }
 }

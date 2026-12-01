@@ -192,6 +192,8 @@ Script name (repo is flat): `migrate-tasks.js`.
 6. Rollback: app flag to read the blob only; the new collection remains but is unused. No automatic deletion.
 7. After Yossi approves: unfreeze bot writers onto the new endpoint only.
 
+
+**Phase 5 (corrections from the app).** Editing content of a bot task with `awaitingReview: true` needs `correctionReason` and goes to the bridge with Yossi's Firebase ID token (`idToken` in the body, checked with Identity Toolkit, never stored or logged). That path allows only `updateTask` / `setDue`; the correction is recorded with `by: "yossi"`. Setting only home marks (`focusDate`, `firstStep`, `money`, `moneyKind`, `amount`, `answer`, `answeredAt`, `waitingOn`, `waitingFollowUp`, `emails`) on such a task needs no reason, for Joe and Yossi alike.
 ## 9. Contract-change rule
 
 Amendments require a PR (normally by Claude Code) and Yossi's explicit approval. A comment, a UI PR, or a bot-write PR cannot silently change this contract.
