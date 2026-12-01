@@ -184,6 +184,14 @@ function useFeeds(cloud) {
 // ───────────────────────────────────────────────────────────
 // Shared bits
 // ───────────────────────────────────────────────────────────
+// Area color (same tones as the board): "tone-<x>" class for a row.
+const toneOf = (r) => (r && r.area ? "tone-" + window.areaTone(r.area.id) : "");
+// Calendar events: the linked task's area, else the calendar's own color.
+const evToneOf = (ev, rowOf) => {
+  const r = ev && ev.taskId && rowOf ? rowOf(ev.taskId) : null;
+  return r ? toneOf(r) : "cal-" + String((ev && ev.calendarKey) || "other").replace(/[^a-z0-9-]/g, "");
+};
+
 const fmtDayMonth = (iso) => { const [, m, d] = String(iso).split("-"); return d + "/" + m; };
 const fmtStamp = (ts) => {
   if (!ts) return "";
@@ -348,7 +356,7 @@ function FocusCard({ focusRow, marked, candidates, actions, onOpen, userEmail })
   const canDone = window.mayQuickDone(task, userEmail);
   const overdue = urg.bucket === "overdue";
   return (
-    <section className={"panel hm-focus" + (overdue && !done ? " is-overdue" : "") + (done ? " is-done" : "")}
+    <section className={"panel hm-focus hm-tone " + toneOf(focusRow) + (overdue && !done ? " is-overdue" : "") + (done ? " is-done" : "")}
       role="button" tabIndex={0} onClick={() => onOpen(focusRow)}
       onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) onOpen(focusRow); }}>
       <div className="hm-focus-top">
@@ -385,13 +393,13 @@ function FocusCard({ focusRow, marked, candidates, actions, onOpen, userEmail })
   );
 }
 
-function AgendaEvent({ ev, onOpenTask }) {
+function AgendaEvent({ ev, onOpenTask, rowOf }) {
   const open = () => {
     if (ev.taskId && onOpenTask(ev.taskId)) return;
     if (ev.htmlLink) window.open(ev.htmlLink, "_blank", "noopener,noreferrer");
   };
   return (
-    <button type="button" className="hm-ev" onClick={open} disabled={!ev.taskId && !ev.htmlLink}>
+    <button type="button" className={"hm-ev hm-dot " + evToneOf(ev, rowOf)} onClick={open} disabled={!ev.taskId && !ev.htmlLink}>
       <span className="hm-ev-title">{ev.title}</span>
       {(ev.label || ev.location) && <span className="hm-ev-sub">{ev.label || ev.location}</span>}
       {ev.taskId && ev.htmlLink && (
@@ -401,7 +409,7 @@ function AgendaEvent({ ev, onOpenTask }) {
   );
 }
 
-function AgendaCard({ feeds, onOpenTask }) {
+function AgendaCard({ feeds, onOpenTask, rowOf }) {
   const todayIso = window.TM.localISO(new Date());
   const ag = feeds.agenda;
   const events = ((ag.days || {})[todayIso] || []).slice().sort((a, b) => (a.allDay ? -1 : 0) || String(a.start).localeCompare(String(b.start)));
@@ -436,9 +444,9 @@ function AgendaCard({ feeds, onOpenTask }) {
               {r.g ? (
                 <div className="hm-conflict" role="group" aria-label="התנגשות">
                   <div className="hm-conflict-head"><NavIcon name="warn" /> התנגשות בשעה {r.g.start} · {r.g.items.length === 2 ? "שני" : r.g.items.length === 3 ? "שלושה" : r.g.items.length} פריטים</div>
-                  <ul>{r.g.items.map(ev => <li key={ev.id}><AgendaEvent ev={ev} onOpenTask={onOpenTask} /> <span className="hm-ev-time">{ev.start}–{ev.end}</span></li>)}</ul>
+                  <ul>{r.g.items.map(ev => <li key={ev.id}><AgendaEvent ev={ev} onOpenTask={onOpenTask} rowOf={rowOf} /> <span className="hm-ev-time">{ev.start}–{ev.end}</span></li>)}</ul>
                 </div>
-              ) : <AgendaEvent ev={r.ev} onOpenTask={onOpenTask} />}
+              ) : <AgendaEvent ev={r.ev} onOpenTask={onOpenTask} rowOf={rowOf} />}
             </li>
           ))}
         </ol>
@@ -455,7 +463,7 @@ function AgendaCard({ feeds, onOpenTask }) {
 const DOW = ["א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳"];
 const dowOf = (iso) => { const [y, m, d] = iso.split("-").map(Number); return DOW[new Date(y, m - 1, d).getDay()]; };
 
-function WeekCard({ board, feeds, hours, onOpen }) {
+function WeekCard({ board, feeds, hours, onOpen, rowOf }) {
   const todayIso = window.TM.localISO(new Date());
   const R = window.TM.dayRanges(todayIso);
   const days = [{ from: R.tomorrow, to: R.tomorrow, tag: "מחר", target: "col-tomorrow" }];
@@ -491,7 +499,7 @@ function WeekCard({ board, feeds, hours, onOpen }) {
             {evs.length > 0 && (
               <div className="hm-day-evs">
                 {evs.map((e, i) => (
-                  <span key={e.id || i}>{i > 0 && " · "}
+                  <span key={e.id || i}>{i > 0 && " · "}<span className={"hm-dot " + evToneOf(e, rowOf)} />
                     {e.htmlLink ? <a href={e.htmlLink} target="_blank" rel="noopener noreferrer">{e.start} {e.title}</a> : <>{e.start} {e.title}</>}
                   </span>
                 ))}
@@ -500,7 +508,7 @@ function WeekCard({ board, feeds, hours, onOpen }) {
             {tasks.length > 0 && (
               <div className="hm-chips">
                 {tasks.map(r => (
-                  <button key={r.task.id} type="button" className="chip chip-btn hm-task-chip" onClick={() => onOpen(r)}>
+                  <button key={r.task.id} type="button" className={"chip chip-btn hm-task-chip hm-dot " + toneOf(r)} onClick={() => onOpen(r)}>
                     {r.task.time ? r.task.time + " " : ""}{r.task.title}
                   </button>
                 ))}
@@ -550,6 +558,7 @@ function HomePage({ board, feeds, actions, onOpen, userEmail, tree, allRows }) {
   const top3 = toRows(window.TM.listTopUrgent(tasks, { limit: 3 }));
   const undated = board.filter(r => r.task.status !== "done" && !r.task.due).length;
   const toggleDone = (r, el) => window.quickDone(r, el, actions);
+  const rowOf = (id) => byId.get(id) || null;
   const openTaskById = (id) => { const r = byId.get(id); if (r) { onOpen(r); return true; } return false; };
   const limit = narrow ? 5 : 6;
   return (
@@ -558,10 +567,10 @@ function HomePage({ board, feeds, actions, onOpen, userEmail, tree, allRows }) {
         <div className="hm-top-main">
           <FocusCard focusRow={focusRow} marked={focus && focus.marked} candidates={candidates}
             actions={actions} onOpen={onOpen} userEmail={userEmail} />
-          {narrow && feeds.agenda && <AgendaCard feeds={feeds} onOpenTask={openTaskById} />}
-          <WeekCard board={board} feeds={feeds} hours={hours} onOpen={onOpen} />
+          {narrow && feeds.agenda && <AgendaCard feeds={feeds} onOpenTask={openTaskById} rowOf={rowOf} />}
+          <WeekCard board={board} feeds={feeds} hours={hours} onOpen={onOpen} rowOf={rowOf} />
         </div>
-        {!narrow && feeds.agenda && <div className="hm-top-side"><AgendaCard feeds={feeds} onOpenTask={openTaskById} /></div>}
+        {!narrow && feeds.agenda && <div className="hm-top-side"><AgendaCard feeds={feeds} onOpenTask={openTaskById} rowOf={rowOf} /></div>}
       </div>
 
       {narrow && top3.length > 0 && (
@@ -602,7 +611,7 @@ function ReviewPage({ inbox, actions, onOpen }) {
           {inbox.map(r => {
             const pending = window.TM.pendingProposals(r.task);
             return (
-              <article key={r.task.id} className="hm-item">
+              <article key={r.task.id} className={"hm-item hm-tone " + toneOf(r)}>
                 <button type="button" className="hm-item-title" onClick={() => onOpen(r)}>{rowTitle(r)}</button>
                 {pending.length > 0 && <div className="hm-item-sub">הצעת עריכה{pending[0].note ? ": " + pending[0].note : ""}</div>}
                 <div className="hm-chips">
@@ -654,7 +663,7 @@ function WaitingPage({ waiting, feeds, actions, onOpen }) {
             {shown.map(r => {
               const f = window.followUpOf(r.task);
               return (
-                <article key={r.task.id} className="hm-item hm-row-item">
+                <article key={r.task.id} className={"hm-item hm-row-item hm-tone " + toneOf(r)}>
                   <button type="button" className="hm-item-title" onClick={() => onOpen(r)}>
                     {[r.project.name, window.waitingName(r.task)].filter(Boolean).join(" · ")}
                   </button>
@@ -715,7 +724,7 @@ function MoneyPage({ rows, focusId, onOpen, actions, userEmail }) {
   const narrow = window.useNarrow();
   const kindLabel = (k) => (window.TM.MONEY_KINDS.find(x => x.key === k) || {}).label;
   const cards = rows.map(r => (
-    <article key={r.task.id} className="hm-item hm-card-item" role="button" tabIndex={0} onClick={() => onOpen(r)}
+    <article key={r.task.id} className={"hm-item hm-card-item hm-tone " + toneOf(r)} role="button" tabIndex={0} onClick={() => onOpen(r)}
       onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) onOpen(r); }}>
       <div className="hm-item-title">{rowTitle(r)}</div>
       <div className="hm-item-sub">
@@ -755,7 +764,7 @@ function QuestionsPage({ rows, actions, onOpen }) {
       {!rows.length ? <div className="panel-empty">אין שאלות פתוחות.</div> : (
         <div className="hm-list">
           {rows.map((r, i) => (
-            <article key={r.task.id} className="hm-q">
+            <article key={r.task.id} className={"hm-q hm-tone " + toneOf(r)}>
               <div className="hm-q-label">שאלה {i + 1}{r.task.source ? " · מ" + sourceShort(r.task.source) : ""}</div>
               <button type="button" className="hm-q-text" onClick={() => onOpen(r)}>{r.task.title}</button>
               {r.task.notes && <p className="hm-item-sub">{r.task.notes}</p>}
