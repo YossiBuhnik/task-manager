@@ -1,3 +1,5 @@
 # Local only — the repo is public (GitHub Pages)
 .claude/
 calendar-agent/
+firestore-debug.log
+*-debug.log
