@@ -596,6 +596,45 @@ const skippedRun = TMBridge.evaluateMigrationRun({
 });
 eq("create-only skip", [skippedRun.ok, skippedRun.written, skippedRun.skipped, skippedRun.toWrite.map((d) => d.id)], [true, 1, 1, ["t_new"]]);
 
+console.log("emails and optional contract fields");
+const em = handler({ mintId: function () { return "t_mail000001"; } });
+const mailUrl = "https://mail.google.com/mail/u/0/#inbox/secretthread";
+const mailTitle = "Secret subject line";
+is("addTask with emails ok", em.handle(req({
+  idempotencyKey: "m:mail1",
+  payload: { title: "With mail", emails: [{ title: " " + mailTitle + " ", url: mailUrl }], waitingOn: "המתכנן", waitingFollowUp: "2026-12-08" },
+})).body.ok);
+const emDoc = em.deps.tasks["t_mail000001"].doc;
+eq("emails stored and trimmed", emDoc.emails, [{ title: mailTitle, url: mailUrl }]);
+eq("waitingOn stored", emDoc.waitingOn, "המתכנן");
+eq("waitingFollowUp stored", emDoc.waitingFollowUp, "2026-12-08");
+is("audit has no mail url or title", JSON.stringify(em.deps.audit).indexOf("secretthread") === -1 && JSON.stringify(em.deps.audit).indexOf(mailTitle) === -1);
+eq("emails title defaults", (function () {
+  const h2 = handler({ mintId: function () { return "t_mail000002"; } });
+  h2.handle(req({ idempotencyKey: "m:mail2", payload: { title: "x", emails: [{ url: mailUrl }] } }));
+  return h2.deps.tasks["t_mail000002"].doc.emails[0].title;
+})(), "שרשור מייל");
+eq("http url rejected", H(req({ idempotencyKey: "m:bad1", payload: { title: "x", emails: [{ title: "t", url: "http://x.y" }] } })).body.error, "emails");
+eq("javascript url rejected", H(req({ idempotencyKey: "m:bad2", payload: { title: "x", emails: [{ title: "t", url: "javascript:alert(1)" }] } })).body.error, "emails");
+eq("emails not an array", H(req({ idempotencyKey: "m:bad3", payload: { title: "x", emails: "https://a.b" } })).body.error, "emails");
+eq("more than 10 emails", H(req({ idempotencyKey: "m:bad4", payload: { title: "x", emails: Array.from({ length: 11 }, function () { return { url: mailUrl }; }) } })).body.error, "emails");
+eq("bad waitingFollowUp", H(req({ idempotencyKey: "m:bad5", payload: { title: "x", waitingFollowUp: "next week" } })).body.error, "waitingFollowUp");
+eq("bad focusDate", H(req({ idempotencyKey: "m:bad6", payload: { title: "x", focusDate: "today" } })).body.error, "focusDate");
+eq("money must be boolean", H(req({ idempotencyKey: "m:bad7", payload: { title: "x", money: "yes" } })).body.error, "money");
+eq("bad moneyKind", H(req({ idempotencyKey: "m:bad8", payload: { title: "x", money: true, moneyKind: "loan" } })).body.error, "moneyKind");
+eq("bad amount", H(req({ idempotencyKey: "m:bad9", payload: { title: "x", amount: "1000" } })).body.error, "amount");
+eq("bad kind", H(req({ idempotencyKey: "m:bad10", payload: { title: "x", kind: "idea" } })).body.error, "kind");
+const q = handler({ mintId: function () { return "t_q000000001"; } });
+is("question with recommendation ok", q.handle(req({ token: "tok-joe", source: "joe", idempotencyKey: "joe:q1",
+  payload: { title: "Q?", kind: "question", recommendation: "Do X", money: true, moneyKind: "sign", amount: 1200, focusDate: "2026-12-01", firstStep: "Call" } })).body.ok);
+const qd = q.deps.tasks["t_q000000001"].doc;
+eq("home fields stored", [qd.kind, qd.recommendation, qd.money, qd.moneyKind, qd.amount, qd.focusDate, qd.firstStep], ["question", "Do X", true, "sign", 1200, "2026-12-01", "Call"]);
+is("update with emails ok", em.handle(req({ op: "updateTask", idempotencyKey: "m:upd-mail",
+  payload: { id: "t_mail000001", emails: [{ title: "Second", url: "https://mail.google.com/mail/u/0/#inbox/two" }] } })).body.ok);
+eq("update replaced emails", em.deps.tasks["t_mail000001"].doc.emails.length, 1);
+eq("update with bad email rejected", em.handle(req({ op: "updateTask", idempotencyKey: "m:upd-bad",
+  payload: { id: "t_mail000001", emails: [{ url: "ftp://x" }] } })).body.error, "emails");
+
 console.log("");
 console.log(passed + " passed, " + failed + " failed");
 process.exit(failed ? 1 : 0);

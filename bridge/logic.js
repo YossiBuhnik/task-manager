@@ -59,6 +59,47 @@
     return { durationMin: min, durationMax: max };
   }
 
+  // ── Optional contract fields (§1): email links, waiting-on, home page ──
+  var EMAILS_MAX = 10;
+  var MONEY_KINDS = { sign: 1, collect: 1, credit: 1, other: 1 };
+  var TASK_KINDS = { task: 1, question: 1 };
+  function isShortString(v, max) { return typeof v === "string" && v.length <= max; }
+  // https only, no spaces; the app never renders anything else as a link.
+  function isHttpsUrl(v) { return typeof v === "string" && v.length <= 2000 && /^https:\/\/[^\s<>"']+$/.test(v); }
+  function normalizeEmails(list) {
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i];
+      out.push({ title: (e.title == null ? "" : String(e.title)).trim() || "שרשור מייל", url: e.url.trim() });
+    }
+    return out;
+  }
+  // Returns the name of the first invalid field, or "".
+  function invalidExtraField(p) {
+    if (p.emails !== undefined) {
+      if (!Array.isArray(p.emails) || p.emails.length > EMAILS_MAX) return "emails";
+      for (var i = 0; i < p.emails.length; i++) {
+        var e = p.emails[i];
+        if (!e || typeof e !== "object" || Array.isArray(e)) return "emails";
+        if (!isHttpsUrl(typeof e.url === "string" ? e.url.trim() : e.url)) return "emails";
+        if (e.title != null && !isShortString(e.title, 300)) return "emails";
+      }
+    }
+    if (p.waitingOn !== undefined && !isShortString(p.waitingOn, 200)) return "waitingOn";
+    if (p.waitingFollowUp !== undefined && !isIsoDateOrEmpty(p.waitingFollowUp)) return "waitingFollowUp";
+    if (p.focusDate !== undefined && !isIsoDateOrEmpty(p.focusDate)) return "focusDate";
+    if (p.firstStep !== undefined && !isShortString(p.firstStep, 300)) return "firstStep";
+    if (p.money !== undefined && typeof p.money !== "boolean") return "money";
+    if (p.moneyKind !== undefined && p.moneyKind !== "" && MONEY_KINDS[p.moneyKind] !== 1) return "moneyKind";
+    if (p.amount !== undefined && p.amount !== null && !(typeof p.amount === "number" && isFinite(p.amount))) return "amount";
+    if (p.kind !== undefined && TASK_KINDS[p.kind] !== 1) return "kind";
+    if (p.recommendation !== undefined && !isShortString(p.recommendation, 2000)) return "recommendation";
+    if (p.answer !== undefined && !isShortString(p.answer, 2000)) return "answer";
+    if (p.answeredAt !== undefined && !isShortString(p.answeredAt, 40)) return "answeredAt";
+    return "";
+  }
+  var EXTRA_FIELDS = ["waitingOn", "waitingFollowUp", "focusDate", "firstStep", "money", "moneyKind", "amount", "kind", "recommendation", "answer", "answeredAt"];
+
   function lookupToken(token, tokenMap) {
     if (!token || typeof token !== "string") return null;
     return tokenMap && tokenMap[token] ? tokenMap[token] : null;
@@ -100,6 +141,9 @@
           return { error: httpError(400, "invalid", "protected field") };
         }
       }
+      var bad = invalidExtraField(payload);
+      if (bad) return { error: httpError(400, "invalid", bad) };
+      if (Array.isArray(payload.emails)) payload.emails = normalizeEmails(payload.emails);
     }
     if (body.op === "addTask") {
       if (!payload.title || typeof payload.title !== "string" || !payload.title.trim()) {
@@ -249,6 +293,13 @@
       version: 1,
     };
     if (payload.durationUnit) doc.durationUnit = payload.durationUnit;
+    // Optional contract fields, already validated in validateRequest.
+    if (Array.isArray(payload.emails) && payload.emails.length) doc.emails = payload.emails;
+    for (var i = 0; i < EXTRA_FIELDS.length; i++) {
+      var f = EXTRA_FIELDS[i];
+      if (payload[f] !== undefined) doc[f] = payload[f];
+    }
+    if (doc.waitingOn === "") delete doc.waitingFollowUp;
     return doc;
   }
 
