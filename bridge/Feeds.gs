@@ -7,7 +7,9 @@
 //   DIGEST_FOLDER_ID   Drive folder with the bots' <bot>-YYYY-MM-DD-HHMM.json files
 //   (FIREBASE_SA_JSON and FIREBASE_PROJECT_ID are shared with Code.gs)
 //
-// Writes only teams/main/digests/{bot} and teams/main/infoItems/{id}.
+// Writes teams/main/digests/{bot} and teams/main/infoItems/{id}, and creates
+// one «לנדנד» task (teams/main/tasks/t_nudge_…) per waiting line whose
+// follow-up date came with no answer (nudgeWaiting_, after each import).
 // Creates new items; on later digests refreshes content fields only.
 // Never writes seenAt / seenBy / decision (Yossi's marks), never deletes.
 // Logs counts only: no titles, links, summaries, tokens or the SA JSON.
@@ -63,6 +65,59 @@ function importDigests() {
     for (i = 0; i < writes.length; i += FEEDS_BATCH) firestoreCommit_(writes.slice(i, i + FEEDS_BATCH));
     Logger.log(TMFeeds.importLogLine(bot, plan));
   }
+  nudgeWaiting_();
+}
+
+// Waiting lines past their follow-up date, still open → one task each.
+// The task create and the line's nudgedAt go in one commit; the task id is
+// fixed per line (link + title), and create fails if it already exists.
+function nudgeWaiting_() {
+  var today = Utilities.formatDate(new Date(), "Asia/Jerusalem", "yyyy-MM-dd");
+  var items = listDocs_("teams/main/infoItems").filter(function (d) { return d.section === "waiting"; });
+  var plan = TMFeeds.planNudges(items, getTeamState_(), today);
+  var made = 0;
+  for (var i = 0; i < plan.tasks.length; i++) {
+    var mark = {
+      update: { name: docName_("teams/main/infoItems/" + plan.marks[i].id), fields: toFirestoreFields_(plan.marks[i].fields) },
+      updateMask: { fieldPaths: ["nudgedAt", "nudgeTaskId"] },
+      currentDocument: { exists: true },
+    };
+    try {
+      firestoreCommit_([taskCreateWrite_(plan.tasks[i]), mark]);
+      made++;
+    } catch (e) {
+      // The task is already there (an earlier run died half way): mark only.
+      try {
+        if (getTask_(plan.tasks[i].id)) firestoreCommit_([mark]);
+        else Logger.log("nudge: commit failed");
+      } catch (e2) {
+        Logger.log("nudge: mark failed");
+      }
+    }
+  }
+  Logger.log("nudge created=" + made + " unmatched=" + plan.unmatched);
+}
+
+// Every document in a collection, as plain objects.
+function listDocs_(rel) {
+  var out = [];
+  var pageToken = "";
+  do {
+    var url = "https://firestore.googleapis.com/v1/" + docName_(rel) + "?pageSize=300";
+    if (pageToken) url += "&pageToken=" + encodeURIComponent(pageToken);
+    var resp = UrlFetchApp.fetch(url, {
+      method: "get",
+      headers: { Authorization: "Bearer " + getAccessToken_() },
+      muteHttpExceptions: true,
+    });
+    if (resp.getResponseCode() === 404) return out;
+    if (resp.getResponseCode() >= 400) throw new Error("firestore list " + resp.getResponseCode());
+    var body = JSON.parse(resp.getContentText() || "{}");
+    var docs = body.documents || [];
+    for (var i = 0; i < docs.length; i++) out.push(fromFirestoreDoc_(docs[i]));
+    pageToken = body.nextPageToken || "";
+  } while (pageToken);
+  return out;
 }
 
 // { id: true } for every document in a collection (ids only).

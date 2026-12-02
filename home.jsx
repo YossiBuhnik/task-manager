@@ -97,7 +97,8 @@ function demoFeeds() {
     { id: "t1", section: "tenders", project: "רשות לדוגמה", title: "מכרז פיקוח לשיקום כבישים", note: "פיקוח וניהול. המלצה: לא לגשת (תנאי סף).", deadline: day(20), status: "לא לגשת", link: mail(8), source: "michal-mail" },
     { id: "t2", section: "tenders", project: "מועצה לדוגמה", title: "שיפוץ מבני ציבור", note: "ניהול ופיקוח. רלוונטיות נמוכה.", deadline: day(7), status: "רלוונטיות נמוכה", link: mail(9), source: "michal-mail" },
     { id: "t3", section: "tenders", project: "עירייה לדוגמה", title: "ניהול תכנון ותיאום", note: "לאימות באתר המקור.", deadline: day(9), status: "לאימות", link: mail(10), source: "michal-mail" },
-    { id: "w1", section: "waiting", project: "חניון מרכזי", title: "מחכים לאישור הקונסטרוקטור לפרט הרמפה.", link: mail(11), source: "michal-mail" },
+    { id: "w1", section: "waiting", project: "חניון מרכזי", title: "מחכים לאישור הקונסטרוקטור לפרט הרמפה.", link: mail(11), source: "michal-mail", waitingOn: "הקונסטרוקטור", followUp: day(-1), nudgedAt: today },
+    { id: "w2", section: "waiting", project: "גשר הנחל", title: "ממתינים לתעודות בדיקה מהמעבדה.", link: mail(12), source: "joe", waitingOn: "המעבדה", firstSeenInDigestAt: day(-2) + "T06:00" },
   ];
   return {
     demo: true,
@@ -657,7 +658,9 @@ function WaitingPage({ waiting, feeds, actions, onOpen }) {
   const [isHidden, softRemove] = window.useSoftRemove();
   waiting = waiting.filter(r => !isHidden(r.task.id));
   const shown = all ? waiting : waiting.slice(0, 5);
-  const fromDigest = ((feeds && feeds.info) || []).filter(it => it.section === "waiting" && !it.seenAt);
+  const fromDigest = ((feeds && feeds.info) || []).filter(it => it.section === "waiting" && !it.seenAt)
+    .map(it => ({ it, f: window.TM.digestFollowUp(it) }))
+    .sort((a, b) => (a.f || "9").localeCompare(b.f || "9"));
   return (
     <>
       <Section title="מחכים לאחרים" count={waiting.length} className="hm-waiting">
@@ -686,10 +689,36 @@ function WaitingPage({ waiting, feeds, actions, onOpen }) {
       </Section>
       {fromDigest.length > 0 && (
         <Section title="מהדיגסט" sub="ממתינים שזוהו במייל" count={fromDigest.length}>
-          <div className="hm-list">{fromDigest.map(it => <InfoItem key={it.id} it={it} feeds={feeds} />)}</div>
+          <div className="hm-list">{fromDigest.map(({ it, f }) => <WaitLine key={it.id} it={it} followUp={f} feeds={feeds} />)}</div>
         </Section>
       )}
     </>
+  );
+}
+
+// A digest «waiting» line: who, what, the follow-up date (red once passed),
+// and the round check («קיבלתי תשובה») that marks it seen. When the date
+// comes with no answer the bridge adds a «לנדנד» task once (nudgedAt).
+function WaitLine({ it, followUp, feeds }) {
+  const today = window.TM.localISO(new Date());
+  const late = followUp && followUp < today;
+  const due = followUp && followUp <= today;
+  const received = () => {
+    feeds.mark(it.id, "");
+    undoToast("התקבלה תשובה", it.title, () => feeds.unmark(it.id));
+  };
+  return (
+    <article className={"hm-item hm-row-item hm-wait-item" + (due ? " is-late" : "")}>
+      <window.ReceivedToggle onToggle={received} />
+      <div className="hm-item-title">{[it.project, it.waitingOn].filter(Boolean).join(" · ") || it.title}</div>
+      {(it.project || it.waitingOn) && <div className="hm-item-sub">{it.title}</div>}
+      <div className="hm-chips">
+        {followUp && <span className={"chip " + (due ? "chip-late" : "chip-status-soft")}>{(late ? "מעקב עבר · " : "מעקב · ") + fmtDayMonth(followUp)}</span>}
+        {it.nudgedAt && <span className="chip chip-status-soft">נוצרה משימת נדנוד</span>}
+        <window.SourceChip source={it.source} />
+        {it.link && <window.MailChip emails={[{ title: it.title, url: it.link }]} />}
+      </div>
+    </article>
   );
 }
 
