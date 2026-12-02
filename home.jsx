@@ -603,12 +603,17 @@ function HomePage({ board, feeds, actions, onOpen, userEmail, tree, allRows }) {
 // ───────────────────────────────────────────────────────────
 // REVIEW
 // ───────────────────────────────────────────────────────────
+// «ראיתי» drops a bot task for good: not interesting, or already handled by
+// phone or by a mail the bots have not read yet. Deleted after 5 s «ביטול».
 function ReviewPage({ inbox, actions, onOpen }) {
+  const [isHidden, softRemove] = window.useSoftRemove();
+  const shown = inbox.filter(r => !isHidden(r.task.id));
+  const seen = (r) => softRemove(r, "הוסר מהאפליקציה", () => actions.deleteTask(r.city.id, r.project.id, r.task.id));
   return (
-    <Section title="ממתין לסקירה" sub="חדש מהבוטים" count={inbox.length} className="hm-review">
-      {!inbox.length ? <div className="panel-empty">אין משימות שממתינות לסקירה.</div> : (
+    <Section title="ממתין לסקירה" sub="חדש מהבוטים" count={shown.length} className="hm-review">
+      {!shown.length ? <div className="panel-empty">אין משימות שממתינות לסקירה.</div> : (
         <div className="hm-grid2">
-          {inbox.map(r => {
+          {shown.map(r => {
             const pending = window.TM.pendingProposals(r.task);
             return (
               <article key={r.task.id} className={"hm-item hm-tone " + toneOf(r)}>
@@ -626,6 +631,7 @@ function ReviewPage({ inbox, actions, onOpen }) {
                         window.toastInfo && window.toastInfo("אושר ללוח", r.task.title);
                       }}>לאשר ללוח</button>
                       <button className="btn btn-sm" onClick={() => onOpen(r)}>לערוך</button>
+                      <button className="btn btn-sm btn-ghost" title="להוריד מהאפליקציה" onClick={() => seen(r)}>ראיתי</button>
                     </>
                   ) : pending[0] ? (
                     <>
@@ -648,12 +654,9 @@ function ReviewPage({ inbox, actions, onOpen }) {
 // ───────────────────────────────────────────────────────────
 function WaitingPage({ waiting, feeds, actions, onOpen }) {
   const [all, toggle] = useExpand("waiting");
+  const [isHidden, softRemove] = window.useSoftRemove();
+  waiting = waiting.filter(r => !isHidden(r.task.id));
   const shown = all ? waiting : waiting.slice(0, 5);
-  const received = (r) => {
-    const prev = { waitingOn: r.task.waitingOn || "", waitingFollowUp: r.task.waitingFollowUp || "" };
-    actions.updateTask(r.city.id, r.project.id, r.task.id, { waitingOn: "", waitingFollowUp: "" });
-    undoToast("הוסר מהמתנה", r.task.title, () => actions.updateTask(r.city.id, r.project.id, r.task.id, prev));
-  };
   const fromDigest = ((feeds && feeds.info) || []).filter(it => it.section === "waiting" && !it.seenAt);
   return (
     <>
@@ -663,7 +666,8 @@ function WaitingPage({ waiting, feeds, actions, onOpen }) {
             {shown.map(r => {
               const f = window.followUpOf(r.task);
               return (
-                <article key={r.task.id} className={"hm-item hm-row-item hm-tone " + toneOf(r)}>
+                <article key={r.task.id} className={"hm-item hm-row-item hm-wait-item hm-tone " + toneOf(r)}>
+                  <window.ReceivedToggle onToggle={() => window.receiveWaiting(r, actions, softRemove)} />
                   <button type="button" className="hm-item-title" onClick={() => onOpen(r)}>
                     {[r.project.name, window.waitingName(r.task)].filter(Boolean).join(" · ")}
                   </button>
@@ -672,8 +676,6 @@ function WaitingPage({ waiting, feeds, actions, onOpen }) {
                     {f && f.daysUntil < 0 && <span className="chip chip-late">באיחור</span>}
                     <window.SourceChip source={r.task.source} />
                     <window.MailChip emails={r.task.emails} />
-                    <span className="hm-sec-spacer" />
-                    <button className="btn btn-sm" onClick={() => received(r)}>התקבל</button>
                   </div>
                 </article>
               );
@@ -1003,8 +1005,8 @@ function HomeView({ page, data, actions, userEmail, feeds, onQuickAdd }) {
   const tree = hUseMemo(() => window.visibleTree(data, userEmail), [data, userEmail]);
   const allRows = hUseMemo(() => window.boardRows(data, userEmail), [data, userEmail]);
   const board = allRows.filter(window.isBoardRow);
-  const inbox = allRows.filter(r => window.isOpenRow(r) && (r.task.awaitingReview || window.TM.pendingProposals(r.task).length > 0));
-  const waiting = board.filter(window.isWaitingRow);
+  const inbox = allRows.filter(window.isInboxRow);
+  const waiting = allRows.filter(window.isWaitingRow);
   const money = board.filter(r => window.isOpenRow(r) && r.task.money === true);
   const questions = hUseMemo(() => window.questionRows(data, userEmail), [data, userEmail])
     .filter(r => r.task.status !== "done" && !r.task.awaitingReview);
@@ -1055,8 +1057,8 @@ function homeCounts(data, userEmail, feeds) {
   const open = board.filter(window.isOpenRow);
   const info = (feeds && feeds.info) || [];
   return {
-    review: rows.filter(r => window.isOpenRow(r) && (r.task.awaitingReview || window.TM.pendingProposals(r.task).length > 0)).length,
-    waiting: board.filter(window.isWaitingRow).length,
+    review: rows.filter(window.isInboxRow).length,
+    waiting: rows.filter(window.isWaitingRow).length,
     money: open.filter(r => r.task.money === true).length,
     questions: window.questionRows(data, userEmail).filter(r => r.task.status !== "done" && !r.task.awaitingReview).length,
     info: info.filter(it => it.section === "info" && !it.seenAt).length,
@@ -1064,4 +1066,4 @@ function homeCounts(data, userEmail, feeds) {
   };
 }
 
-Object.assign(window, { useCorrectionGate, correctionDiff, needsCorrection, HomeView, BottomNav, useFeeds, homeCounts, HOME_NAV, PAGE_META, agendaFromDocs });
+Object.assign(window, { undoToast, useCorrectionGate, correctionDiff, needsCorrection, HomeView, BottomNav, useFeeds, homeCounts, HOME_NAV, PAGE_META, agendaFromDocs });

@@ -242,8 +242,51 @@ function FollowUpText({ task }) {
   return <span className={"due " + cls}>מעקב · {f.label}</span>;
 }
 
+// Approved tasks waiting on others, plus bot «waiting» lines that skip review.
 function isWaitingRow(r) {
-  return isOpenRow(r) && isBoardRow(r) && window.TM.isWaitingOnOthers(r.task);
+  return isOpenRow(r) && (isBoardRow(r) || window.TM.isWaitingLine(r.task)) && window.TM.isWaitingOnOthers(r.task);
+}
+
+// The «ממתין לסקירה» queue (bot waiting lines go to «ממתין לאחרים» instead).
+const isInboxRow = (r) => window.TM.isInboxTask(r.task);
+
+// Rows removed with a 5-second «ביטול»: hidden at once, written only when the
+// toast runs out. Returns [isHidden(id), remove(row, title, commit)].
+function useSoftRemove() {
+  const [hidden, setHidden] = vUseState({});
+  const remove = (row, title, commit) => {
+    const id = row.task.id;
+    setHidden(h => ({ ...h, [id]: true }));
+    let undone = false;
+    window.undoToast(title, row.task.title, () => {
+      undone = true;
+      setHidden(h => { const n = { ...h }; delete n[id]; return n; });
+    });
+    setTimeout(() => { if (!undone) commit(); }, 5200);
+  };
+  return [(id) => !!hidden[id], remove];
+}
+
+// «קיבלתי תשובה» on a waiting row. A bot waiting line is deleted; an
+// approved task only leaves the waiting list and stays on the board.
+function receiveWaiting(r, actions, softRemove) {
+  if (r.task.awaitingReview) {
+    softRemove(r, "הוסר מהרשימה", () => actions.deleteTask(r.city.id, r.project.id, r.task.id));
+    return;
+  }
+  const fields = { waitingOn: "", waitingFollowUp: "" };
+  if (r.task.status === "waiting") fields.status = "todo";
+  softRemove(r, "התקבלה תשובה", () => actions.updateTask(r.city.id, r.project.id, r.task.id, fields));
+}
+
+// The round check on a waiting row, like the done circle on reminders.
+function ReceivedToggle({ onToggle }) {
+  return (
+    <button type="button" className="task-check tcard-check"
+      aria-label="קיבלתי תשובה" title="קיבלתי תשובה, להוריד מהרשימה"
+      onClick={(e) => { e.stopPropagation(); onToggle(); }}
+      onKeyDown={(e) => e.stopPropagation()} />
+  );
 }
 
 function boardDue(task) {
@@ -351,121 +394,6 @@ function Segmented({ value, options, onChange, label }) {
   );
 }
 
-// ── Inbox: «חדש מהבוטים / ממתין לסקירה» ──
-function DupPair({ rows, actions, onOpen }) {
-  const [a, b] = rows;
-  const del = (r) => actions.deleteTask(r.city.id, r.project.id, r.task.id);
-  const clear = (r) => actions.resolveDup(r.task.id, {});
-  const keep = (win, lose) => {
-    if (!confirm(`להשאיר את «${win.task.title}» ולמחוק את «${lose.task.title}»?`)) return;
-    del(lose); clear(win);
-  };
-  const merge = () => {
-    if (!confirm(`למזג את «${b.task.title}» לתוך «${a.task.title}»? המשימה השנייה תימחק.`)) return;
-    const A = a.task, B = b.task;
-    const rank = { high: 0, mid: 1, low: 2 };
-    const dues = [A.due, B.due].filter(Boolean).sort();
-    const seen = new Set((A.emails || []).map(e => e.url));
-    const fields = {
-      notes: [A.notes, B.notes && `מוזג מ«${B.title}»: ${B.notes}`].filter(Boolean).join("\n"),
-      emails: [...(A.emails || []), ...(B.emails || []).filter(e => !seen.has(e.url))],
-      priority: rank[B.priority] < rank[A.priority] ? B.priority : A.priority,
-      due: dues[0] || "",
-      assignee: A.assignee || B.assignee || "",
-    };
-    actions.updateTask(a.city.id, a.project.id, A.id, fields);
-    del(b); clear(a);
-  };
-  const keepBoth = () => { clear(a); clear(b); };
-  return (
-    <div className="dup-pair">
-      <div className="dup-head">
-        <span className="chip chip-dup">כפילות אפשרית</span>
-        <span className="dup-label">{a.task.dupLabel || b.task.dupLabel || "שתי משימות דומות"}</span>
-      </div>
-      <div className="dup-cards">
-        {[a, b].map((r, i) => (
-          <div key={r.task.id} className="dup-slot">
-            <span className="dup-letter">{i === 0 ? "א׳" : "ב׳"}{!r.task.awaitingReview && " · כבר בלוח"}</span>
-            <TaskCard row={r} onOpen={onOpen} />
-          </div>
-        ))}
-      </div>
-      <div className="dup-actions">
-        <button className="btn btn-sm" onClick={() => keep(a, b)}>השאר את א׳</button>
-        <button className="btn btn-sm" onClick={() => keep(b, a)}>השאר את ב׳</button>
-        <button className="btn btn-sm" onClick={merge}>מזג</button>
-        <button className="btn btn-sm btn-ghost" onClick={keepBoth}>השאר את שתיהן</button>
-      </div>
-    </div>
-  );
-}
-
-function InboxItem({ row, actions, onOpen }) {
-  const pending = window.TM.pendingProposals(row.task);
-  const first = pending[0];
-  const reject = () => {
-    if (confirm(`לדחות ולמחוק את «${row.task.title}»?`))
-      actions.deleteTask(row.city.id, row.project.id, row.task.id);
-  };
-  return (
-    <div className="inbox-item">
-      <TaskCard row={row} onOpen={onOpen} />
-      <div className="inbox-actions">
-        {row.task.awaitingReview && (
-          <button className="btn btn-sm btn-primary" onClick={() => actions.approveTask(row.task.id)}>
-            {window.Icon.check}<span>אישור ותיוק</span>
-          </button>
-        )}
-        {first && (
-          <button className="btn btn-sm btn-primary" onClick={() => actions.acceptProposal(row.task.id, first.id)}>
-            {window.Icon.check}<span>קבל הצעה</span>
-          </button>
-        )}
-        {first && (
-          <button className="btn btn-sm" onClick={() => actions.rejectProposal(row.task.id, first.id)}>דחה הצעה</button>
-        )}
-        <button className="btn btn-sm" onClick={() => onOpen(row)}>{window.Icon.edit}<span>עריכה</span></button>
-        {row.task.awaitingReview && <button className="btn btn-sm btn-ghost" onClick={reject}>דחייה</button>}
-      </div>
-    </div>
-  );
-}
-
-function Inbox({ rows, allRows, actions, onOpen }) {
-  // Duplicate groups that touch the queue; the other member may already be on the board.
-  const groups = new Map();
-  for (const r of allRows) {
-    if (!r.task.dupGroup || !isOpenRow(r)) continue;
-    if (!groups.has(r.task.dupGroup)) groups.set(r.task.dupGroup, []);
-    groups.get(r.task.dupGroup).push(r);
-  }
-  const pairs = [], inPair = new Set();
-  for (const g of groups.values()) {
-    if (g.length < 2 || !g.some(r => r.task.awaitingReview)) continue;
-    const two = g.slice(0, 2);
-    pairs.push(two);
-    two.forEach(r => inPair.add(r.task.id));
-  }
-  const singles = rows.filter(r => !inPair.has(r.task.id));
-  return (
-    <section className="panel inbox" id="inbox">
-      <div className="panel-head">
-        <h2>חדש מהבוטים <span className="muted">/ ממתין לסקירה</span></h2>
-        <span className="count">{rows.length}</span>
-      </div>
-      {rows.length === 0 ? (
-        <div className="panel-empty">אין משימות שממתינות לסקירה.</div>
-      ) : (
-        <div className="inbox-list">
-          {pairs.map(p => <DupPair key={p[0].task.dupGroup} rows={p} actions={actions} onOpen={onOpen} />)}
-          {singles.map(r => <InboxItem key={r.task.id} row={r} actions={actions} onOpen={onOpen} />)}
-        </div>
-      )}
-    </section>
-  );
-}
-
 // ── Board ──
 const byUrgency = (a, b) => b.urg.score - a.urg.score
   || (a.task.due ? 0 : 1) - (b.task.due ? 0 : 1);
@@ -520,7 +448,7 @@ function Board({ rows, tree, groupBy, onGroupBy, onOpen, onToggleDone, userEmail
   );
 }
 
-function RowList({ title, rows, empty, onOpen, onToggleDone, userEmail, render }) {
+function RowList({ title, rows, empty, onOpen, onToggleDone, onCheck, userEmail, render }) {
   return (
     <section className="panel rowlist">
       <div className="panel-head">
@@ -537,6 +465,7 @@ function RowList({ title, rows, empty, onOpen, onToggleDone, userEmail, render }
                 onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) onOpen(r); }}>
                 {onToggleDone && mayQuickDone(r.task, userEmail) &&
                   <DoneToggle task={r.task} onToggle={(el) => onToggleDone(r, el)} />}
+                {onCheck && <ReceivedToggle onToggle={() => onCheck(r)} />}
                 <span className="rl-bar" />
                 <span className="rl-main">
                   <span className="rl-title">{r.task.title}</span>
@@ -819,13 +748,14 @@ function TaskBoard({ data, actions, search, userEmail, userName }) {
   const allRows = vUseMemo(() => boardRows(data, userEmail), [data, userEmail]);
   const rows = vUseMemo(() => allRows.filter(r => rowMatches(search, r)), [allRows, search]);
 
-  const inbox = rows.filter(r => isOpenRow(r) && (r.task.awaitingReview || window.TM.pendingProposals(r.task).length > 0));
+  const [isHidden, softRemove] = useSoftRemove();
+  const inbox = rows.filter(isInboxRow);
   const board = rows.filter(isBoardRow);
   const open = board.filter(isOpenRow);
   const urgent = open.filter(TILE_FILTERS.urgent.test);
   const overdue = urgent.filter(r => r.urg.bucket === "overdue").length;
   const doing = open.filter(TILE_FILTERS.doing.test);
-  const waiting = board.filter(r => isWaitingRow(r, me));
+  const waiting = rows.filter(r => isWaitingRow(r) && !isHidden(r.task.id));
   const dueSoon = open
     .filter(r => r.task.due && r.urg.daysUntil >= 0 && r.urg.daysUntil <= 7)
     .map(r => ({ ...r, kind: "due", at: r.task.due + (r.task.time || "") }));
@@ -834,8 +764,6 @@ function TaskBoard({ data, actions, search, userEmail, userName }) {
     .filter(r => { const f = followUpOf(r.task); return f && f.daysUntil <= 7; })
     .map(r => ({ ...r, kind: "follow", at: r.task.waitingFollowUp }));
   const reminders = [...followUps, ...dueSoon].sort((a, b) => a.at.localeCompare(b.at));
-  const clearWaiting = (r) =>
-    actions.updateTask(r.city.id, r.project.id, r.task.id, { waitingOn: "", waitingFollowUp: "" });
 
   const boardShown = !tile ? board
     : tile === "waiting" ? waiting
@@ -844,10 +772,6 @@ function TaskBoard({ data, actions, search, userEmail, userName }) {
   const toggle = (k) => setTile(t => t === k ? null : k);
   const openRow = (r) => setEditing(r);
   const toggleDone = (r, anchor) => quickDone(r, anchor, actions);
-  const scrollInbox = () => {
-    const el = document.getElementById("inbox");
-    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
 
   const modal = editing && (
     <window.TaskModal
@@ -907,7 +831,7 @@ function TaskBoard({ data, actions, search, userEmail, userName }) {
       <LoadPanel rows={allRows} hours={hours} />
 
       <div className="stats">
-        <StatTile tone="review" label="ממתין לסקירה" value={inbox.length} sub="מהבוטים" onClick={scrollInbox} />
+        <StatTile tone="review" label="ממתין לסקירה" value={inbox.length} sub="מהבוטים" onClick={() => window.go("/review")} />
         <StatTile tone="urgent" label="דחוף פתוח" value={urgent.length}
           sub={overdue ? `${overdue} באיחור` : "עד 3 ימים"} active={tile === "urgent"} onClick={() => toggle("urgent")} />
         <StatTile tone="doing" label="בתהליך" value={doing.length} active={tile === "doing"} onClick={() => toggle("doing")} />
@@ -916,7 +840,6 @@ function TaskBoard({ data, actions, search, userEmail, userName }) {
 
       <div className={"tb-grid" + (tableOn ? " is-wide" : "")}>
         <div className="tb-main">
-          <Inbox rows={inbox} allRows={rows} actions={actions} onOpen={openRow} />
           <Board rows={boardShown} tree={tree} groupBy={groupBy} onGroupBy={setGroup} onOpen={openRow}
             onToggleDone={toggleDone} userEmail={userEmail}
             filter={tile ? TILE_FILTERS[tile] : null} onClearFilter={() => setTile(null)}
@@ -933,12 +856,10 @@ function TaskBoard({ data, actions, search, userEmail, userName }) {
             onOpen={openRow} onToggleDone={toggleDone} userEmail={userEmail}
             render={(r) => r.kind === "follow" ? <FollowUpText task={r.task} /> : <DueText task={r.task} urg={r.urg} />} />
           <RowList title="ממתין לאחרים" rows={waiting.slice(0, 8)} empty="אין משימות שממתינות לאחרים"
-            onOpen={openRow} render={(r) => (
+            onOpen={openRow} onCheck={(r) => receiveWaiting(r, actions, softRemove)} render={(r) => (
               <span className="wait-side">
                 <span className="who">{waitingName(r.task)}</span>
                 <FollowUpText task={r.task} />
-                <button type="button" className="btn btn-sm btn-ghost wait-got" title="התקבל — הסר המתנה"
-                  onClick={(e) => { e.stopPropagation(); clearWaiting(r); }}>התקבל</button>
               </span>
             )} />
         </aside>
@@ -1861,7 +1782,7 @@ function ProjectView({ data, actions, search, cityId, projectId, userEmail }) {
 }
 
 Object.assign(window, {
-  boardRows, questionRows, rowMatches, isOpenRow, isBoardRow, isWaitingRow, followUpOf, FollowUpText,
+  boardRows, questionRows, rowMatches, isOpenRow, isBoardRow, isWaitingRow, isInboxRow, useSoftRemove, receiveWaiting, ReceivedToggle, followUpOf, FollowUpText,
   DueText, DoneToggle, mayQuickDone, quickDone, MailChip, RowList, AreaStrip, useNarrow, useWorkHours,
   computeLoad, byUrgency,
 });

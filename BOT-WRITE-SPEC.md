@@ -159,6 +159,28 @@ Yossi does not need a bot token for day-to-day work; he uses the app. If a `yoss
 - Manual creates from the app stay `awaitingReview: false`.
 
 
+## 6a. What is a task and what is a digest line (2026-12-02)
+
+Yossi's rule: «לידיעה», «ממתין לאחרים» and «מכרזים» are **lines to read**, not tasks with a project and an area. Do not send them as `addTask`. Put them in the digest JSON file (`<bot>-YYYY-MM-DD-HHMM.json` in the AIOS-bot-reports folder). `importDigests` loads it every 15 minutes, and each item goes straight to its tab with no review:
+
+```json
+{
+  "bot": "michal",
+  "updatedAt": "2026-12-02T05:45",
+  "summary": "שורה אחת למעלה בדף הבית",
+  "items": [
+    { "section": "info",    "project": "טאגור", "title": "מה קרה, במשפט אחד", "link": "https://mail.google.com/mail/u/0/#inbox/<threadId>" },
+    { "section": "waiting", "project": "טאגור", "title": "ממתין לאסף סולומון: פתרון ניקוז לשביל", "status": "מאז 11/11", "link": "https://mail.google.com/..." },
+    { "section": "tenders", "project": "מכרז X", "title": "שם המכרז", "deadline": "2026-12-20", "status": "לגשת / לא לגשת", "note": "סיבה קצרה", "link": "https://..." }
+  ]
+}
+```
+
+- `section` is exactly `info`, `waiting` or `tenders`. Anything else is skipped.
+- `title` is required. `link` must be `https:` (a Gmail thread link is best: it also keeps the item id stable, so a line Yossi marked seen does not come back).
+- `deadline` is `YYYY-MM-DD` (tenders).
+- Only something **Yossi has to do** is an `addTask` (it goes to «ממתין לסקירה»). If an `addTask` is sent with `waitingOn` anyway, the app shows it in «ממתין לאחרים» and not in review.
+
 ## 7. Live writes (michal-mail)
 
 Michal scans the inbox **at most twice a day** (morning and midday digests). Each digest, **and** each small mid-day push she sends, is written via the Apps Script Web App `doPost` as one **idempotent single-task** write with `awaitingReview: true`, **immediately when she writes it** — never batched until end of day. A possible extra end-of-day run is [לא החלטי]. This is the live path.
