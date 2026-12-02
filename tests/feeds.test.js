@@ -75,6 +75,48 @@ is("log line has counts only", F.importLogLine("michal", plan) === "digest micha
 eq("empty report", F.planImport({}, file, {}, "now").creates.length, 0);
 eq("time from file name when missing", F.planImport({ items: [] }, file, {}, "now").digest.updatedAt, "2026-12-01T05:45");
 
+console.log("waiting follow-up");
+// 2026-12-03 is a Thursday.
+eq("5 workdays skip Fri/Sat", F.addWorkdays("2026-12-03", 5), "2026-12-10");
+eq("from a Sunday", F.addWorkdays("2026-12-06T05:45", 5), "2026-12-13");
+eq("bad date", F.addWorkdays("x", 5), "");
+const wp = F.planImport({ items: [
+  { section: "waiting", title: "ממתין לתוכנית", project: "פרויקט א", followUp: "2026-12-08", waitingOn: "דנה", link: "https://mail.google.com/mail/u/0/#inbox/AAAAAAAAAA" },
+  { section: "info", title: "לידיעה", followUp: "2026-12-08", waitingOn: "x" },
+] }, { id: "f", name: "joe-2026-12-03-0600.json" }, {}, "now");
+eq("waiting keeps followUp and waitingOn", [wp.creates[0].followUp, wp.creates[0].waitingOn], ["2026-12-08", "דנה"]);
+eq("info drops them", [wp.creates[1].followUp, wp.creates[1].waitingOn], ["", ""]);
+is("followUp is refreshed on update", F.CONTENT_FIELDS.includes("followUp") && F.CONTENT_FIELDS.includes("waitingOn"));
+eq("explicit followUp wins", F.followUpOf({ section: "waiting", followUp: "2026-12-08", firstSeenInDigestAt: "2026-12-01T05:45" }), "2026-12-08");
+eq("default: 5 workdays after first seen", F.followUpOf({ section: "waiting", followUp: "", firstSeenInDigestAt: "2026-12-03T06:00" }), "2026-12-10");
+eq("not for info", F.followUpOf({ section: "info", firstSeenInDigestAt: "2026-12-03T06:00" }), "");
+
+const state = { cities: [
+  { id: "c1", areaId: "a1", projects: [{ id: "p1", name: "פרויקט א" }, { id: "p2", name: "גשר הנחל - שלב ב" }] },
+  { id: "c2", areaId: "a2", projects: [{ id: "p3", name: "פרויקט ב" }] },
+] };
+eq("project exact", F.findProject(state, "פרויקט א"), { projectId: "p1", cityId: "c1", areaId: "a1" });
+eq("project loose unique", F.findProject(state, "גשר הנחל").projectId, "p2");
+eq("project ambiguous", F.findProject(state, "פרויקט"), null);
+eq("project unknown", F.findProject(state, "אין כזה"), null);
+
+const line = { id: "i_1", section: "waiting", title: "ממתין לתוכנית", project: "פרויקט א", link: "https://mail.google.com/mail/u/0/#inbox/AAAAAAAAAA", waitingOn: "דנה", followUp: "", firstSeenInDigestAt: "2026-12-03T06:00", seenAt: null };
+eq("before the date: nothing", F.planNudges([line], state, "2026-12-09").tasks.length, 0);
+const np = F.planNudges([line], state, "2026-12-10");
+eq("on the date: one task", np.tasks.length, 1);
+const t = np.tasks[0];
+eq("task title", t.title, "לנדנד לדנה: ממתין לתוכנית");
+eq("task place, due, board", [t.projectId, t.cityId, t.areaId, t.due, t.awaitingReview, t.status], ["p1", "c1", "a1", "2026-12-10", false, "todo"]);
+eq("task keeps the link", t.emails, [{ title: "ממתין לתוכנית", url: line.link }]);
+eq("line is marked", np.marks, [{ id: "i_1", fields: { nudgedAt: "2026-12-10", nudgeTaskId: t.id } }]);
+is("task id is fixed per link + title", t.id === F.nudgeTaskId({ ...line, id: "other" }) && t.id !== F.nudgeTaskId({ ...line, title: "אחר" }) && /^t_nudge_[0-9a-f]{16}$/.test(t.id));
+eq("already nudged: nothing", F.planNudges([{ ...line, nudgedAt: "2026-12-10" }], state, "2026-12-20").tasks.length, 0);
+eq("seen (answer came): nothing", F.planNudges([{ ...line, seenAt: "2026-12-05" }], state, "2026-12-20").tasks.length, 0);
+eq("no waitingOn", F.planNudges([{ ...line, waitingOn: "" }], state, "2026-12-10").tasks[0].title, "לנדנד: ממתין לתוכנית");
+const um = F.planNudges([{ ...line, project: "אין כזה" }], state, "2026-12-10");
+eq("unknown project: counted, no task", [um.tasks.length, um.unmatched], [0, 1]);
+eq("info lines never nudge", F.planNudges([{ ...line, section: "info" }], state, "2026-12-20").tasks.length, 0);
+
 console.log("");
 console.log(passed + " passed, " + failed + " failed");
 process.exit(failed ? 1 : 0);

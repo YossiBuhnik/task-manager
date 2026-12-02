@@ -718,6 +718,27 @@
   // task to approve: it shows in «ממתין לאחרים», never in the review queue.
   const isWaitingLine = (task) => !!task && task.awaitingReview === true && isWaitingOnOthers(task);
 
+  // Digest «waiting» line (infoItems): the date to nudge on. The bot's
+  // followUp, else 5 Israeli workdays (Sun–Thu) after the line first showed.
+  // Same rule as TMFeeds.followUpOf in bridge/feeds.js (which makes the task).
+  const addWorkdaysISO = (iso, n) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
+    if (!m) return "";
+    const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+    let left = n;
+    while (left > 0) {
+      d.setUTCDate(d.getUTCDate() + 1);
+      const wd = d.getUTCDay();
+      if (wd !== 5 && wd !== 6) left--;
+    }
+    return d.toISOString().slice(0, 10);
+  };
+  const digestFollowUp = (item) => {
+    if (!item || item.section !== "waiting") return "";
+    if (/^\d{4}-\d{2}-\d{2}$/.test(item.followUp || "")) return item.followUp;
+    return addWorkdaysISO(item.firstSeenInDigestAt || item.digestAt, 5);
+  };
+
   // The «ממתין לסקירה» queue: open bot tasks to approve (waiting lines aside),
   // plus any open task with a pending edit proposal.
   const isInboxTask = (task) => isOpenTask(task) &&
@@ -1185,7 +1206,7 @@
     urgencyOf, listByUrgency, listTopUrgent, listInbox, isWaitingOnOthers,
     isQuestion, localISO, addDaysISO, dayRanges, dayBucketOf, dayBuckets,
     focusTaskOf, firstStepOf, mailHref, findConflicts, MONEY_KINDS,
-    pendingProposals, decideProposal, isWaitingLine, isInboxTask,
+    pendingProposals, decideProposal, isWaitingLine, isInboxTask, addWorkdaysISO, digestFollowUp,
     isValidDuration, formatDuration, toMinutes,
     FLAGS, YOSSI_EMAIL, isYossi, isBotSourceKey,
     allTasks, stripTasksFromTree, attachTasksToTree, teamStateForWrite,

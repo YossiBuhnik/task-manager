@@ -96,5 +96,10 @@ is("questions are out of urgency lists", eq(urg.map(t => t.id), ["t1"]));
 is("isQuestion", TM.isQuestion({ kind: "question" }) && !TM.isQuestion({}) && !TM.isQuestion(null));
 is("localISO", TM.localISO(new Date(2026, 11, 1)) === TUE);
 
+// Digest waiting lines: same follow-up rule as bridge/feeds.js.
+const FEEDS = require("../bridge/feeds.js");
+for (const it of [{ section: "waiting", firstSeenInDigestAt: "2026-12-03T06:00" }, { section: "waiting", followUp: "2026-12-20" }, { section: "waiting", digestAt: "2026-12-06" }, { section: "info", digestAt: "2026-12-06" }])
+  is("digestFollowUp matches the bridge: " + JSON.stringify(it), TM.digestFollowUp(it) === FEEDS.followUpOf(it));
+
 console.log("\n" + passed + " passed, " + failed + " failed");
 process.exit(failed ? 1 : 0);

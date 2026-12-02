@@ -170,7 +170,7 @@ Yossi's rule: «לידיעה», «ממתין לאחרים» and «מכרזים»
   "summary": "שורה אחת למעלה בדף הבית",
   "items": [
     { "section": "info",    "project": "טאגור", "title": "מה קרה, במשפט אחד", "link": "https://mail.google.com/mail/u/0/#inbox/<threadId>" },
-    { "section": "waiting", "project": "טאגור", "title": "ממתין לאסף סולומון: פתרון ניקוז לשביל", "status": "מאז 11/11", "link": "https://mail.google.com/..." },
+    { "section": "waiting", "project": "טאגור", "waitingOn": "אסף סולומון", "title": "פתרון ניקוז לשביל", "followUp": "2026-12-08", "status": "מאז 11/11", "link": "https://mail.google.com/..." },
     { "section": "tenders", "project": "מכרז X", "title": "שם המכרז", "deadline": "2026-12-20", "status": "לגשת / לא לגשת", "note": "סיבה קצרה", "link": "https://..." }
   ]
 }
@@ -179,6 +179,8 @@ Yossi's rule: «לידיעה», «ממתין לאחרים» and «מכרזים»
 - `section` is exactly `info`, `waiting` or `tenders`. Anything else is skipped.
 - `title` is required. `link` must be `https:` (a Gmail thread link is best: it also keeps the item id stable, so a line Yossi marked seen does not come back).
 - `deadline` is `YYYY-MM-DD` (tenders).
+- Waiting lines: `waitingOn` (who, optional) and `followUp` (`YYYY-MM-DD`, optional). With no `followUp` the date is 5 workdays (Sun–Thu) after the line first appeared. The app shows the date and paints the line red once it has come. On that date, if the line is still open (Yossi did not mark «קיבלתי תשובה»), `importDigests` creates **one** task «לנדנד ל<waitingOn>: <title>» straight on the board, in the project whose name matches `project`, with the same link. One per line (task id from link + title; the line gets `nudgedAt`). If no project matches, no task is made and the line waits for the next run.
+- `project` should be the project's name as it appears in the app, so the nudge lands in the right place.
 - Only something **Yossi has to do** is an `addTask` (it goes to «ממתין לסקירה»). If an `addTask` is sent with `waitingOn` anyway, the app shows it in «ממתין לאחרים» and not in review.
 
 ## 7. Live writes (michal-mail)
