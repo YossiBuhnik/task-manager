@@ -87,7 +87,8 @@ Store selectors (logic lives in `data.js` as pure helpers; `store.jsx` wraps the
 
 - `store.listByUrgency({ includeDone?: false })` — open **approved** tasks (`awaitingReview` is not true) that have a due date, sorted by `score` descending. Confirmed: the phone home and the default urgency list show the board, not the review queue. Pass `includeAwaitingReview: true` only when a caller explicitly wants queued items.
 - `store.listTopUrgent({ limit: 3 })` — first `limit` results of the above (default 3, phone home uses 2–3). **Tasks with no due date are excluded**, even if their `todoScore` is high. **Unapproved (`awaitingReview: true`) tasks are excluded.**
-- `store.listInbox()` — open tasks with `awaitingReview: true`.
+- `store.listInbox()` — open tasks with `awaitingReview: true`, except **waiting lines** (below).
+- **Waiting lines (2026-12-02).** A bot task with `awaitingReview: true` that is waiting on others (`waitingOn` set, or `status: "waiting"`) is not reviewed. It shows only in «ממתין לאחרים» (`TM.isWaitingLine`). Its round check («קיבלתי תשובה») deletes it. On an approved task the same check clears `waitingOn` / `waitingFollowUp` (and `status: "waiting"` → `todo`) and the task stays on the board. The review queue is `TM.isInboxTask`: open bot tasks that are not waiting lines, plus open tasks with a pending proposal. In review, «ראיתי» deletes the bot task (after a 5-second «ביטול»).
 - `listWaitingOnOthers` is deferred.
 - From the home-page work on, tasks with `kind: "question"` are excluded from all of the above except an explicit question list.
 

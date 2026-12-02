@@ -584,7 +584,7 @@
       .slice(0, Math.max(0, Number(limit) || 0));
 
   const listInbox = (tasks) =>
-    (tasks || []).filter((t) => t && t.awaitingReview && isOpenTask(t));
+    (tasks || []).filter((t) => t && t.awaitingReview && isOpenTask(t) && !isWaitingLine(t));
 
   // ── Home page helpers (pure; all dates are the device's local calendar) ──
   const pad2 = (n) => String(n).padStart(2, "0");
@@ -713,6 +713,15 @@
 
   const pendingProposals = (task) =>
     ((task && task.proposals) || []).filter((p) => p && (!p.state || p.state === "pending"));
+
+  // A bot task that only says «waiting on someone» is a line to read, not a
+  // task to approve: it shows in «ממתין לאחרים», never in the review queue.
+  const isWaitingLine = (task) => !!task && task.awaitingReview === true && isWaitingOnOthers(task);
+
+  // The «ממתין לסקירה» queue: open bot tasks to approve (waiting lines aside),
+  // plus any open task with a pending edit proposal.
+  const isInboxTask = (task) => isOpenTask(task) &&
+    ((task.awaitingReview === true && !isWaitingOnOthers(task)) || pendingProposals(task).length > 0);
 
   // Client-side accept/reject. Accept of kind "done" sets status done.
   // Accept of kind "edit" applies fields. Neither path is a bot write.
@@ -1176,7 +1185,7 @@
     urgencyOf, listByUrgency, listTopUrgent, listInbox, isWaitingOnOthers,
     isQuestion, localISO, addDaysISO, dayRanges, dayBucketOf, dayBuckets,
     focusTaskOf, firstStepOf, mailHref, findConflicts, MONEY_KINDS,
-    pendingProposals, decideProposal,
+    pendingProposals, decideProposal, isWaitingLine, isInboxTask,
     isValidDuration, formatDuration, toMinutes,
     FLAGS, YOSSI_EMAIL, isYossi, isBotSourceKey,
     allTasks, stripTasksFromTree, attachTasksToTree, teamStateForWrite,

@@ -2218,7 +2218,6 @@ html[data-theme="dark"] .dur-preset.is-on { color: var(--accent); }
 .waiting-on { color: var(--st-waiting); font-weight: 600; }
 .wait-side { display: inline-flex; align-items: center; gap: 8px; }
 .wait-side .due { font-size: 12px; }
-.wait-got { padding: 2px 8px; font-size: 12px; }
 @media (max-width: 640px) { .wait-side { flex-wrap: wrap; justify-content: flex-end; max-width: 55vw; } }
 
 /* ─── Load vs. available time ─── */
@@ -2521,6 +2520,9 @@ html[data-theme="dark"] .btn-ok { background: #12391f; }
 .hm-grid2 > .hm-item, .hm-car-track > .hm-item { border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; background: var(--bg-2); }
 .hm-item { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .hm-card-item[role="button"] { cursor: pointer; }
+/* Waiting rows: the «קיבלתי תשובה» circle sits at the start of the row. */
+.hm .hm-list > .hm-wait-item, .hm .hm-list > .hm-wait-item.hm-tone[class*="tone-"] { position: relative; padding-inline-start: 56px; }
+.hm-wait-item > .task-check { position: absolute; inset-inline-start: 12px; top: 12px; }
 .hm-item-title { all: unset; font-weight: 700; font-size: 15.5px; color: var(--ink); line-height: 1.45; cursor: pointer; }
 div.hm-item-title { cursor: inherit; }
 .hm-item-title a { color: inherit; text-decoration: none; }
