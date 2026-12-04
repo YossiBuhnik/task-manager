@@ -119,6 +119,8 @@ vm.createContext(sandbox);
 vm.runInContext(codeSrc, sandbox, { filename: "Code.gs" });
 
 console.log("Code.gs deps");
+is("source wires listInfoItems", codeSrc.indexOf("listInfoItems: listInfoItems_") !== -1);
+is("listInfoItems_ reads infoItems", codeSrc.indexOf("return listCollection_(\"teams/main/infoItems\")") !== -1);
 is("source wires listTasks", codeSrc.indexOf("listTasks: listTasks_") !== -1);
 is("source wires getTeamState", codeSrc.indexOf("getTeamState: getTeamState_") !== -1);
 is("listTasks_ is a function", typeof sandbox.listTasks_ === "function");

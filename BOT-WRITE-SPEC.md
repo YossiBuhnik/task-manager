@@ -35,14 +35,14 @@ A token is bound to exactly one `source`. For non-Joe tokens, the request `sourc
 ```json
 {
   "token": "<per-bot secret>",
-  "op": "addTask" | "updateTask" | "markDone" | "setDue" | "approveTask" | "proposeDone" | "acceptProposal" | "rejectProposal" | "listTasks" | "listRefs",
+  "op": "addTask" | "updateTask" | "markDone" | "setDue" | "approveTask" | "proposeDone" | "acceptProposal" | "rejectProposal" | "listTasks" | "listRefs" | "listCorrections" | "listInfoItems" | "listDigestMarks",
   "idempotencyKey": "<required string>",
   "source": "michal-mail" | "ron-site" | "noga-tour" | "joe" | "ido" | "shaked",
   "payload": {}
 }
 ```
 
-`idempotencyKey` is **required** on every write (including retries). Recommended form: `<source>:<stable-id>` (for example a mail message id, a Drive file id + row, or a calendar event id). It is optional on the reads `listTasks` and `listRefs`.
+`idempotencyKey` is **required** on every write (including retries). Recommended form: `<source>:<stable-id>` (for example a mail message id, a Drive file id + row, or a calendar event id). It is optional on the reads `listTasks`, `listRefs`, `listCorrections`, `listInfoItems` and `listDigestMarks`.
 
 Every op that names a task accepts `payload.taskId` or `payload.id` (`updateTask`, `setDue`, `markDone`, `approveTask`, `proposeDone`, `acceptProposal`, `rejectProposal`).
 
@@ -120,6 +120,25 @@ The app must send edits of a pending bot task through this bridge, not a direct 
 { "ok": true, "code": "ok", "areas": [{ "id": "area_office", "name": "משרד" }], "cities": [{ "id": "c_1", "name": "עירייה", "areaId": "area_office" }], "projects": [{ "id": "p_1", "name": "צומת", "cityId": "c_1", "areaId": "area_office" }] }
 ```
 
+### Digest lines and Yossi's marks (`listInfoItems`, `listDigestMarks`)
+
+Read only. They return the documents in `teams/main/infoItems` (the waiting, info and tenders lines from §6a) with Yossi's marks on them. Only `joe` / `yossi` tokens. Any other bot token gets `403 forbidden` (`admin only`), and Yossi's Firebase ID token gets `403` too. Same `403 migration_pending`. The idempotency key is ignored: marks change, so a repeated key never returns an old answer.
+
+Payload (all optional):
+- `section`: `waiting` | `info` | `tenders`. Anything else returns `400 invalid` (`section`).
+- `markedOnly`: `true` returns only lines that Yossi saw or decided on (`seenAt` set or `decision` not empty). It must be a boolean.
+- `limit`: default 100, max 300. `cursor`: the `nextCursor` from the previous page. Rows are ordered by `id`.
+
+`listInfoItems` row: `id`, `section`, `title`, `project`, `link`, `deadline`, `digestAt`, `status`, `note`, `waitingOn`, `followUp`, `nudgedAt`, `seenAt`, `seenBy`, `decision`. `listDigestMarks` row: `id`, `section`, `title`, `link`, `decision`, `seenAt`, `seenBy`. `decision` is `""`, `"relevant"` or `"not_relevant"`. `seenAt` and `nudgedAt` are `null` when not set. Other missing fields are `""`.
+
+```json
+{ "token": "<joe>", "op": "listDigestMarks", "source": "joe", "payload": { "section": "tenders", "markedOnly": true } }
+```
+
+```json
+{ "ok": true, "code": "ok", "items": [{ "id": "i_3080cb9decb72a6f", "section": "tenders", "title": "…", "link": "https://…", "decision": "not_relevant", "seenAt": "2026-12-02T08:00:00.000Z", "seenBy": "yossi" }], "nextCursor": null }
+```
+
 Single-task writes are the primary path and are accepted **at any time of day**. This is required for Michal's mail-derived updates, which arrive live throughout the day (not only at end of day). Details: §7. A batch is allowed only as a compatibility wrapper (see §9): the handler splits it into per-task operations, each with its own `idempotencyKey`.
 
 ## 4. Validation
@@ -149,6 +168,8 @@ Joe has **no Google login**. His identity is the **`joe` bridge token** (used by
 | Signed-in Yossi in the app | n/a (client SDK, not this endpoint) | yes (Firestore rules) | yes (rules) | yes (rules) | yes (rules) |
 
 A non-Joe bot may update **its own** still-queued tasks so live corrections (especially Michal's mail) can amend a title or due date the same day. It may not mark them done, may not approve them, and may not edit another bot's tasks. Once a task has been approved (`awaitingReview: false`), further `updateTask` calls from a non-Joe source are rejected (`403`).
+
+Reads of digest lines and marks (`listInfoItems`, `listDigestMarks`) are open only to the `joe` (and a future `yossi`) token, and never write.
 
 Yossi does not need a bot token for day-to-day work; he uses the app. If a `yossi` token is later added, it has the same powers as `joe` on this endpoint.
 
