@@ -664,6 +664,46 @@ eq("focus stored, no new correction", [yt.deps.tasks["t_rev"].doc.focusDate, yt.
 eq("marks plus content still need a reason", yt.handle(req({ token: "tok-joe", source: "joe", op: "updateTask", idempotencyKey: "joe:mix",
   payload: { id: "t_rev", focusDate: "2026-12-02", title: "Sneaky" } })).body.error, "correctionReason required");
 
+console.log("listInfoItems / listDigestMarks");
+const INFO = [
+  { id: "i_3080cb9decb72a6f", section: "tenders", title: "מכרז 14/2026", project: "P", link: "https://x/1", deadline: "2026-12-20", digestAt: "2026-12-01T06:00", seenAt: "2026-12-02T08:00:00.000Z", seenBy: "yossi", decision: "not_relevant", fileId: "f1", source: "michal-mail" },
+  { id: "i_a", section: "waiting", title: "w", project: "P", link: "", digestAt: "2026-12-01T06:00", waitingOn: "Asaf", followUp: "2026-12-08", seenAt: null, seenBy: "", decision: "" },
+  { id: "i_b", section: "info", title: "i", project: "", link: "https://x/2", digestAt: "2026-12-01T06:00", seenAt: "2026-12-03T08:00:00.000Z", seenBy: "yossi", decision: "" },
+  { id: "i_c", section: "tenders", title: "t2", project: "Q", link: "", digestAt: "2026-12-01T06:00", seenAt: null, seenBy: "", decision: "relevant" },
+];
+const inf = handler({ infoItems: INFO });
+const joeReq = (op, payload, extra) => req(Object.assign({ token: "tok-joe", source: "joe", op: op, idempotencyKey: "", payload: payload || {} }, extra || {}));
+const allInfo = inf.handle(joeReq("listInfoItems", {}));
+eq("listInfoItems ok", [allInfo.http, allInfo.body.code], [200, "ok"]);
+eq("listInfoItems sorted by id", allInfo.body.items.map((x) => x.id), ["i_3080cb9decb72a6f", "i_a", "i_b", "i_c"]);
+const kfar = allInfo.body.items[0];
+eq("tender returns not_relevant", [kfar.decision, kfar.seenBy, kfar.seenAt], ["not_relevant", "yossi", "2026-12-02T08:00:00.000Z"]);
+eq("full row fields", Object.keys(kfar), ["id", "section", "title", "project", "link", "deadline", "digestAt", "status", "note", "waitingOn", "followUp", "nudgedAt", "seenAt", "seenBy", "decision"]);
+eq("internal fields not returned", [kfar.fileId, kfar.source], [undefined, undefined]);
+eq("unseen seenAt is null", allInfo.body.items[1].seenAt, null);
+eq("waiting fields", [allInfo.body.items[1].waitingOn, allInfo.body.items[1].followUp], ["Asaf", "2026-12-08"]);
+eq("section filter", inf.handle(joeReq("listInfoItems", { section: "tenders" })).body.items.map((x) => x.id), ["i_3080cb9decb72a6f", "i_c"]);
+eq("markedOnly: seen or decided", inf.handle(joeReq("listInfoItems", { markedOnly: true })).body.items.map((x) => x.id), ["i_3080cb9decb72a6f", "i_b", "i_c"]);
+const ip1 = inf.handle(joeReq("listInfoItems", { limit: 2 }));
+eq("page 1", [ip1.body.items.map((x) => x.id), ip1.body.nextCursor], [["i_3080cb9decb72a6f", "i_a"], "i_a"]);
+const ip2 = inf.handle(joeReq("listInfoItems", { limit: 2, cursor: ip1.body.nextCursor }));
+eq("page 2", [ip2.body.items.map((x) => x.id), ip2.body.nextCursor], [["i_b", "i_c"], null]);
+eq("bad section", inf.handle(joeReq("listInfoItems", { section: "tasks" })).body.error, "section");
+eq("bad markedOnly", inf.handle(joeReq("listInfoItems", { markedOnly: "yes" })).body.error, "markedOnly");
+const slim = inf.handle(joeReq("listDigestMarks", { section: "tenders", markedOnly: true }));
+eq("listDigestMarks slim fields", Object.keys(slim.body.items[0]), ["id", "section", "title", "link", "decision", "seenAt", "seenBy"]);
+eq("listDigestMarks rows", slim.body.items.map((x) => [x.id, x.decision]), [["i_3080cb9decb72a6f", "not_relevant"], ["i_c", "relevant"]]);
+eq("non-admin bot refused", inf.handle(req({ op: "listInfoItems", idempotencyKey: "", payload: {} })).http, 403);
+eq("non-admin marks refused", inf.handle(req({ op: "listDigestMarks", idempotencyKey: "", payload: {} })).body.error, "admin only");
+eq("bad token refused", inf.handle(joeReq("listInfoItems", {}, { token: "nope" })).http, 401);
+eq("Yossi ID token refused", handler({ infoItems: INFO, verifyIdToken: () => "yossib@tskeng-il.co.il" }).handle({ idToken: "x", op: "listInfoItems", payload: {} }).http, 403);
+eq("blocked before migration", handler({ infoItems: INFO, migrationDone: false }).handle(joeReq("listInfoItems", {})).body.code, "migration_pending");
+inf.handle(joeReq("listInfoItems", {}, { idempotencyKey: "joe:info" }));
+eq("no idempotency record for marks", Object.keys(inf.deps.idempotency).length, 0);
+INFO[1].decision = "relevant";
+eq("same key sees fresh marks", inf.handle(joeReq("listInfoItems", { section: "waiting" }, { idempotencyKey: "joe:info" })).body.items[0].decision, "relevant");
+eq("read writes no task", Object.keys(inf.deps.tasks).length, 0);
+
 console.log("");
 console.log(passed + " passed, " + failed + " failed");
 process.exit(failed ? 1 : 0);

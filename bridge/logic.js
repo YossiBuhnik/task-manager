@@ -4,7 +4,12 @@
 (function (root) {
   "use strict";
 
-  var OPS = ["addTask", "updateTask", "markDone", "setDue", "approveTask", "proposeDone", "acceptProposal", "rejectProposal", "listTasks", "listRefs", "listCorrections"];
+  var OPS = ["addTask", "updateTask", "markDone", "setDue", "approveTask", "proposeDone", "acceptProposal", "rejectProposal", "listTasks", "listRefs", "listCorrections", "listInfoItems", "listDigestMarks"];
+  // Reads: no idempotencyKey required, nothing written to tasks.
+  var READ_OPS = { listTasks: 1, listRefs: 1, listCorrections: 1, listInfoItems: 1, listDigestMarks: 1 };
+  // Digest lines (teams/main/infoItems) and Yossi's marks on them. Admin only.
+  var INFO_OPS = { listInfoItems: 1, listDigestMarks: 1 };
+  var INFO_SECTIONS = { waiting: 1, info: 1, tenders: 1 };
   var BOT_SOURCES = ["michal-mail", "ron-site", "noga-tour", "joe", "ido", "shaked", "calendar-agent"];
   var STATUSES = ["todo", "doing", "done"];
   var PRIORITIES = ["high", "mid", "low"];
@@ -131,7 +136,7 @@
     if (!body || typeof body !== "object") return { error: httpError(400, "invalid", "body") };
     if (OPS.indexOf(body.op) === -1) return { error: httpError(400, "invalid", "op") };
     var key = body.idempotencyKey;
-    var readOp = body.op === "listTasks" || body.op === "listRefs" || body.op === "listCorrections";
+    var readOp = !!READ_OPS[body.op];
     if (readOp) {
       if (key != null && key !== "" && (typeof key !== "string" || !key.trim() || key.length > IDEMPOTENCY_MAX_LEN)) {
         return { error: httpError(400, "invalid", "idempotencyKey") };
@@ -221,7 +226,11 @@
   }
 
   function authorize(actor, op, existing) {
-    if (op === "addTask" || op === "listTasks" || op === "listRefs" || op === "listCorrections") return { ok: true };
+    if (INFO_OPS[op]) {
+      if (!isAdminSource(actor.source)) return { error: httpError(403, "forbidden", "admin only") };
+      return { ok: true };
+    }
+    if (op === "addTask" || READ_OPS[op]) return { ok: true };
     if (!existing) return { error: httpError(404, "not_found") };
     if (op === "acceptProposal" || op === "rejectProposal" || op === "markDone" || op === "approveTask") {
       if (!isAdminSource(actor.source)) return { error: httpError(403, "forbidden", "admin only") };
@@ -677,6 +686,55 @@
     };
   }
 
+  // listInfoItems / listDigestMarks: digest lines with Yossi's marks
+  // (seenAt, seenBy, decision: "" | "relevant" | "not_relevant"). Ordered by id;
+  // cursor is the last id of the previous page. Default limit 100, max 300.
+  var INFO_FULL_FIELDS = ["id", "section", "title", "project", "link", "deadline", "digestAt", "status", "note", "waitingOn", "followUp", "nudgedAt", "seenAt", "seenBy", "decision"];
+  var INFO_SLIM_FIELDS = ["id", "section", "title", "link", "decision", "seenAt", "seenBy"];
+  var INFO_NULLABLE = { seenAt: 1, nudgedAt: 1 };
+
+  function isMarkedInfoItem(d) {
+    return !!(d && (d.seenAt || d.decision));
+  }
+
+  function listInfoItems(docs, query, slim) {
+    query = query || {};
+    if (query.section != null && query.section !== "" && !INFO_SECTIONS[query.section]) {
+      return { error: httpError(400, "invalid", "section") };
+    }
+    if (query.markedOnly != null && typeof query.markedOnly !== "boolean") {
+      return { error: httpError(400, "invalid", "markedOnly") };
+    }
+    if (query.cursor != null && typeof query.cursor !== "string") {
+      return { error: httpError(400, "invalid", "cursor") };
+    }
+    var limit = query.limit == null ? 100 : Math.max(1, Math.min(300, Number(query.limit) || 100));
+    var fields = slim ? INFO_SLIM_FIELDS : INFO_FULL_FIELDS;
+    var rows = [];
+    for (var i = 0; i < (docs || []).length; i++) {
+      var d = docs[i];
+      if (!d || !d.id) continue;
+      if (query.section && d.section !== query.section) continue;
+      if (query.markedOnly === true && !isMarkedInfoItem(d)) continue;
+      if (query.cursor && !(String(d.id) > query.cursor)) continue;
+      rows.push(d);
+    }
+    rows.sort(function (a, b) { return String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0; });
+    var page = rows.slice(0, limit);
+    return {
+      items: page.map(function (d) {
+        var out = {};
+        for (var f = 0; f < fields.length; f++) {
+          var k = fields[f];
+          var v = d[k];
+          out[k] = v == null || v === "" ? (INFO_NULLABLE[k] ? null : "") : v;
+        }
+        return out;
+      }),
+      nextCursor: rows.length > limit ? String(page[page.length - 1].id) : null,
+    };
+  }
+
   function editFieldsOf(op, payload) {
     if (op === "setDue") return { due: payload.due || "" };
     var out = {};
@@ -757,7 +815,8 @@
       var checked = validateRequest(body, actor);
       if (checked.error) return checked.error;
 
-      var idempId = checked.idempotencyKey ? idempotencyId(checked.source, checked.idempotencyKey) : "";
+      // Digest marks change often: never answer them from an idempotency record.
+      var idempId = checked.idempotencyKey && !INFO_OPS[checked.op] ? idempotencyId(checked.source, checked.idempotencyKey) : "";
       var fp = requestFingerprint(checked.op, checked.source, checked.payload);
       var prev = idempId && deps.getIdempotency && deps.getIdempotency(idempId);
       if (prev) {
@@ -767,7 +826,7 @@
 
       var existing = null;
       var existingMeta = null;
-      if (checked.op !== "addTask" && checked.op !== "listTasks" && checked.op !== "listRefs" && checked.op !== "listCorrections") {
+      if (checked.op !== "addTask" && !READ_OPS[checked.op]) {
         existingMeta = deps.getTask ? deps.getTask(checked.payload.id) : null;
         existing = existingMeta && existingMeta.doc;
         if (!existing) return httpError(404, "not_found");
@@ -787,6 +846,11 @@
           var state = deps.getTeamState ? deps.getTeamState() : { areas: [], cities: [] };
           var refs = publicRefs(state, actor);
           result = { http: 200, body: { ok: true, code: "ok", areas: refs.areas, cities: refs.cities, projects: refs.projects } };
+        } else if (INFO_OPS[checked.op]) {
+          var infoDocs = deps.listInfoItems ? deps.listInfoItems() : [];
+          var info = listInfoItems(infoDocs, checked.payload, checked.op === "listDigestMarks");
+          if (info.error) return info.error;
+          result = { http: 200, body: { ok: true, code: "ok", items: info.items, nextCursor: info.nextCursor } };
         } else if (checked.op === "listCorrections") {
           var corrDocs = deps.listTasks ? deps.listTasks() : [];
           var corrState = deps.getTeamState ? deps.getTeamState() : null;
@@ -899,6 +963,7 @@
     opts = opts || {};
     var tasks = opts.tasks || {};
     var teamState = opts.teamState || { areas: [], cities: [] };
+    var infoItems = opts.infoItems || [];
     var idemp = {};
     var audit = [];
     var clocks = { t: 1 };
@@ -920,6 +985,7 @@
         return out;
       },
       getTeamState: function () { return teamState; },
+      listInfoItems: function () { return infoItems; },
       commitTask: function (w) {
         var cur = tasks[w.id];
         if (w.type === "create") {
@@ -1187,6 +1253,7 @@
     migrationLogLines: migrationLogLines,
     evaluateMigrationRun: evaluateMigrationRun,
     stableStringify: stableStringify,
+    listInfoItems: listInfoItems,
   };
 
   root.TMBridge = api;

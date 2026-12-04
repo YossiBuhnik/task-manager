@@ -97,6 +97,7 @@ function handleWithDeps_(raw, headers) {
     getTask: getTask_,
     listTasks: listTasks_,
     getTeamState: getTeamState_,
+    listInfoItems: listInfoItems_,
     commitTask: commitTask_,
     getIdempotency: getIdempotency_,
     putIdempotency: putIdempotency_,
@@ -238,13 +239,23 @@ function firestoreCommit_(writes) {
   return JSON.parse(resp.getContentText() || "{}");
 }
 
-// Read every task document. Firestore REST pages with nextPageToken.
-// Never writes. The document id is taken from the path when the body omits id.
+// Read every task document. Never writes.
 function listTasks_() {
+  return listCollection_("teams/main/tasks");
+}
+
+// Read every digest line (teams/main/infoItems) with Yossi's marks. Never writes.
+function listInfoItems_() {
+  return listCollection_("teams/main/infoItems");
+}
+
+// Read every document in a collection. Firestore REST pages with nextPageToken.
+// Never writes. The document id is taken from the path when the body omits id.
+function listCollection_(rel) {
   var out = [];
   var pageToken = "";
   do {
-    var url = "https://firestore.googleapis.com/v1/" + docName_("teams/main/tasks") + "?pageSize=300";
+    var url = "https://firestore.googleapis.com/v1/" + docName_(rel) + "?pageSize=300";
     if (pageToken) url += "&pageToken=" + encodeURIComponent(pageToken);
     var resp = UrlFetchApp.fetch(url, {
       method: "get",
